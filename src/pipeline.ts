@@ -39,7 +39,12 @@ export function createPipeline(config: Config, auditLog: AuditLog): Pipeline {
         issueId,
         phase: 'intake',
         action: 'event_received',
-        detail: { eventId: event.id, environment: event.environment, errorType: event.errorType, project: event.projectSlug },
+        detail: {
+          eventId: event.id,
+          environment: event.environment,
+          errorType: event.errorType,
+          project: event.projectSlug,
+        },
       });
 
       // Triage
@@ -83,7 +88,9 @@ export function createPipeline(config: Config, auditLog: AuditLog): Pipeline {
           action: 'no_repo_mapping',
           detail: { projectSlug: event.projectSlug },
         });
-        console.warn(`[pipeline] No GitHub repo mapped for Sentry project "${event.projectSlug}", skipping`);
+        console.warn(
+          `[pipeline] No GitHub repo mapped for Sentry project "${event.projectSlug}", skipping`,
+        );
         return;
       }
 
@@ -138,7 +145,9 @@ export function createPipeline(config: Config, auditLog: AuditLog): Pipeline {
           action: 'agent_no_fix',
           detail: { error: agentResult.error },
         });
-        console.warn(`[pipeline] Agent could not produce a fix for ${issueId}: ${agentResult.error}`);
+        console.warn(
+          `[pipeline] Agent could not produce a fix for ${issueId}: ${agentResult.error}`,
+        );
         return;
       }
 

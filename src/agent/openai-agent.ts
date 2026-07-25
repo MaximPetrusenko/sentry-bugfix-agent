@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import OpenAI from 'openai';
+import type OpenAI from 'openai';
 import type { IssueContext, AgentResult } from '../types.js';
 import type { AuditLog } from '../guardrails/audit-log.js';
 import type { AgentDispatcher } from './dispatcher.js';
@@ -26,7 +26,12 @@ export function createOpenAIAgent(
         issueId,
         phase: 'agent',
         action: 'agent_started',
-        detail: { auditId, model: config.model, provider: 'openai', promptLength: userPrompt.length },
+        detail: {
+          auditId,
+          model: config.model,
+          provider: 'openai',
+          promptLength: userPrompt.length,
+        },
       });
 
       const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
@@ -82,7 +87,12 @@ export function createOpenAIAgent(
           issueId,
           phase: 'agent',
           action: 'agent_completed',
-          detail: { auditId, success: parsed.success, diffLength: parsed.diff.length, testAdded: parsed.testAdded },
+          detail: {
+            auditId,
+            success: parsed.success,
+            diffLength: parsed.diff.length,
+            testAdded: parsed.testAdded,
+          },
         });
 
         return { ...parsed, auditLogId: auditId };

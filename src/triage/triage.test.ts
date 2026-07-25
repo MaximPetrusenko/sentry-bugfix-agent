@@ -96,21 +96,20 @@ describe('createTriageEngine', () => {
   });
 
   it('blocks events from a blocked project', async () => {
-    const engine = createTriageEngine(baseTriageConfig, ['staging'], ['*'], ['tf-aws-infrastructure']);
-    const result = await engine.evaluate(
-      makeEvent({ projectSlug: 'tf-aws-infrastructure' }),
-      1,
+    const engine = createTriageEngine(
+      baseTriageConfig,
+      ['staging'],
+      ['*'],
+      ['tf-aws-infrastructure'],
     );
+    const result = await engine.evaluate(makeEvent({ projectSlug: 'tf-aws-infrastructure' }), 1);
     expect(result.shouldAutoFix).toBe(false);
     expect(result.reason).toContain('blocked');
   });
 
   it('blocks events from projects not in the allowlist', async () => {
     const engine = createTriageEngine(baseTriageConfig, ['staging'], ['api-core'], []);
-    const result = await engine.evaluate(
-      makeEvent({ projectSlug: 'some-other-project' }),
-      1,
-    );
+    const result = await engine.evaluate(makeEvent({ projectSlug: 'some-other-project' }), 1);
     expect(result.shouldAutoFix).toBe(false);
     expect(result.reason).toContain('not in the allowed projects');
   });

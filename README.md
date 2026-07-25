@@ -10,15 +10,15 @@ A production-ready, agent-driven bug-fixing pipeline that connects your Sentry e
 
 [Sentry Seer](https://sentry.io/features/ai-autofix/) is Sentry's own AI bug-fixing feature, deeply integrated into the Sentry product. `sentry-bugfix-agent` takes a different approach:
 
-| | sentry-bugfix-agent | Sentry Seer |
-|---|---|---|
-| **License** | MIT open source | Vendor feature |
-| **Hosting** | Self-hosted in your infra | Sentry cloud |
-| **LLM** | Bring your own (Anthropic, configurable) | Sentry-managed |
-| **Protocol** | MCP — all agent tools are auditable | Proprietary |
-| **Guardrails** | Enforced in code, not in the prompt | Vendor-controlled |
-| **Merge policy** | Never merges — human required | Configurable |
-| **Target** | Teams wanting full control over agentic tooling | Teams wanting a plug-and-play add-on |
+|                  | sentry-bugfix-agent                             | Sentry Seer                          |
+| ---------------- | ----------------------------------------------- | ------------------------------------ |
+| **License**      | MIT open source                                 | Vendor feature                       |
+| **Hosting**      | Self-hosted in your infra                       | Sentry cloud                         |
+| **LLM**          | Bring your own (Anthropic, configurable)        | Sentry-managed                       |
+| **Protocol**     | MCP — all agent tools are auditable             | Proprietary                          |
+| **Guardrails**   | Enforced in code, not in the prompt             | Vendor-controlled                    |
+| **Merge policy** | Never merges — human required                   | Configurable                         |
+| **Target**       | Teams wanting full control over agentic tooling | Teams wanting a plug-and-play add-on |
 
 Both are good choices. This project is for teams who want the full pipeline under their own control, with their own LLM keys, their own guardrails, and full auditability.
 
@@ -154,35 +154,35 @@ A PR will appear in your GitHub repository within minutes.
 
 Full example: [bugfix-agent.config.example.yaml](bugfix-agent.config.example.yaml)
 
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| `sentry.token` | string | required | Sentry auth token |
-| `sentry.webhookSecret` | string | required | Webhook signature secret |
-| `sentry.organization` | string | required | Sentry org slug |
-| `sentry.project` | string | required | Sentry project slug |
-| `sentry.environments` | string[] | required | Allowed environments (never `production`) |
-| `sentry.pollIntervalSeconds` | number | 60 | Polling interval; set 0 to disable |
-| `github.token` | string | required | GitHub PAT |
-| `github.owner` | string | required | GitHub org or user |
-| `github.repo` | string | required | Repository name |
-| `github.baseBranch` | string | `main` | Branch to base fix branches on |
-| `anthropic.apiKey` | string | required | Anthropic API key |
-| `anthropic.model` | string | `claude-opus-4-8` | Model for agent loop |
-| `anthropic.maxTokensPerTurn` | number | 8192 | Max tokens per agent turn |
-| `guardrails.allowedPaths` | string[] | required | Glob patterns the agent may touch |
-| `guardrails.deniedPaths` | string[] | see example | Glob patterns always denied (takes precedence) |
-| `guardrails.maxDiffLines` | number | 200 | Max changed lines before aborting |
-| `guardrails.maxAgentRunsPerHour` | number | 5 | Hourly rate limit |
-| `guardrails.maxAgentRunsPerDay` | number | 20 | Daily rate limit |
-| `triage.severity.criticalPatterns` | string[] | [] | Regex → critical severity |
-| `triage.severity.majorPatterns` | string[] | [] | Regex → major severity |
-| `triage.severity.securityPatterns` | string[] | see example | Regex → security (never auto-fixed) |
-| `triage.severity.frequencyThreshold.major` | number | 10 | Events/24h → at least major |
-| `triage.severity.frequencyThreshold.critical` | number | 100 | Events/24h → critical |
-| `triage.useLlmClassification` | boolean | false | Enable secondary LLM triage pass |
-| `audit.logPath` | string | `./audit.jsonl` | JSONL audit log path |
-| `server.port` | number | 3000 | Webhook server port |
-| `server.host` | string | `0.0.0.0` | Webhook server bind address |
+| Key                                           | Type     | Default           | Description                                    |
+| --------------------------------------------- | -------- | ----------------- | ---------------------------------------------- |
+| `sentry.token`                                | string   | required          | Sentry auth token                              |
+| `sentry.webhookSecret`                        | string   | required          | Webhook signature secret                       |
+| `sentry.organization`                         | string   | required          | Sentry org slug                                |
+| `sentry.project`                              | string   | required          | Sentry project slug                            |
+| `sentry.environments`                         | string[] | required          | Allowed environments (never `production`)      |
+| `sentry.pollIntervalSeconds`                  | number   | 60                | Polling interval; set 0 to disable             |
+| `github.token`                                | string   | required          | GitHub PAT                                     |
+| `github.owner`                                | string   | required          | GitHub org or user                             |
+| `github.repo`                                 | string   | required          | Repository name                                |
+| `github.baseBranch`                           | string   | `main`            | Branch to base fix branches on                 |
+| `anthropic.apiKey`                            | string   | required          | Anthropic API key                              |
+| `anthropic.model`                             | string   | `claude-opus-4-8` | Model for agent loop                           |
+| `anthropic.maxTokensPerTurn`                  | number   | 8192              | Max tokens per agent turn                      |
+| `guardrails.allowedPaths`                     | string[] | required          | Glob patterns the agent may touch              |
+| `guardrails.deniedPaths`                      | string[] | see example       | Glob patterns always denied (takes precedence) |
+| `guardrails.maxDiffLines`                     | number   | 200               | Max changed lines before aborting              |
+| `guardrails.maxAgentRunsPerHour`              | number   | 5                 | Hourly rate limit                              |
+| `guardrails.maxAgentRunsPerDay`               | number   | 20                | Daily rate limit                               |
+| `triage.severity.criticalPatterns`            | string[] | []                | Regex → critical severity                      |
+| `triage.severity.majorPatterns`               | string[] | []                | Regex → major severity                         |
+| `triage.severity.securityPatterns`            | string[] | see example       | Regex → security (never auto-fixed)            |
+| `triage.severity.frequencyThreshold.major`    | number   | 10                | Events/24h → at least major                    |
+| `triage.severity.frequencyThreshold.critical` | number   | 100               | Events/24h → critical                          |
+| `triage.useLlmClassification`                 | boolean  | false             | Enable secondary LLM triage pass               |
+| `audit.logPath`                               | string   | `./audit.jsonl`   | JSONL audit log path                           |
+| `server.port`                                 | number   | 3000              | Webhook server port                            |
+| `server.host`                                 | string   | `0.0.0.0`         | Webhook server bind address                    |
 
 ---
 

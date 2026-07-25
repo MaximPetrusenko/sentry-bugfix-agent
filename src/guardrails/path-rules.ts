@@ -27,7 +27,10 @@ export function createPathChecker(config: PathRulesConfig): (filePath: string) =
     // Must match at least one allowed pattern
     for (const pattern of config.allowedPaths) {
       if (micromatch.isMatch(normalized, pattern, { dot: true })) {
-        return { allowed: true, reason: `File "${normalized}" matches allowed pattern "${pattern}"` };
+        return {
+          allowed: true,
+          reason: `File "${normalized}" matches allowed pattern "${pattern}"`,
+        };
       }
     }
 
