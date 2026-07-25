@@ -1,4 +1,3 @@
-import { resolve } from 'path';
 import type { TriageResult, IssueContext, SentryIssueDetails } from '../types.js';
 import type { GitHubRepoMapping } from '../config.js';
 import type { SentryClientInterface } from './sentry-client.js';

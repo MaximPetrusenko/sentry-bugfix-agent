@@ -76,81 +76,106 @@ export function verifySignature(body: unknown, signature: string, secret: string
   }
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function parseSentryWebhookPayload(payload: any): SentryEvent | null {
+interface RawFrame {
+  filename?: string | null;
+  function?: string | null;
+  lineno?: number | null;
+  colno?: number | null;
+  context_line?: string | null;
+  in_app?: boolean;
+  module?: string | null;
+}
+
+interface RawBreadcrumb {
+  type?: string;
+  category?: string;
+  message?: string;
+  timestamp?: string;
+  level?: string;
+}
+
+interface RawEvent {
+  event_id?: string;
+  id?: string;
+  groupID?: string;
+  issue?: { id?: string };
+  project?: string;
+  environment?: string;
+  level?: string;
+  message?: string;
+  title?: string;
+  culprit?: string;
+  transaction?: string;
+  timestamp?: string;
+  release?: string | null;
+  tags?: Array<[string, string]> | { environment?: string };
+  exception?: {
+    values?: Array<{ type?: string; value?: string; stacktrace?: { frames?: RawFrame[] } }>;
+  };
+  breadcrumbs?: { values?: RawBreadcrumb[] };
+}
+
+interface RawPayload {
+  data?: {
+    event?: RawEvent;
+    issue?: { id?: string };
+    project?: { slug?: string };
+  };
+}
+
+function parseSentryWebhookPayload(payload: unknown): SentryEvent | null {
   try {
+    const typed = payload as RawPayload | undefined;
     // Sentry sends either event_alert or issue webhook formats
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-    const data = payload?.data?.event ?? payload?.data;
+    const data = typed?.data?.event ?? (typed?.data as RawEvent | undefined);
     if (!data) return null;
 
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-return
-    return normalizeSentryEvent(data, payload);
+    return normalizeSentryEvent(data, typed);
   } catch {
     return null;
   }
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function normalizeSentryEvent(event: any, payload: any): SentryEvent {
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-  const issueId: string = String(event.issue?.id ?? payload?.data?.issue?.id ?? event.groupID ?? '');
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-  const environment: string = String(event.environment ?? event.tags?.environment ?? 'unknown');
+function normalizeSentryEvent(event: RawEvent, payload: RawPayload | undefined): SentryEvent {
+  const tagPairs = Array.isArray(event.tags) ? event.tags : [];
+  const tagObject = Array.isArray(event.tags) ? undefined : event.tags;
 
-  // Extract stack frames from exception values
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-explicit-any
-  const exceptions: any[] = event.exception?.values ?? [];
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-explicit-any
-  const frames = exceptions.flatMap((ex: any) => ex?.stacktrace?.frames ?? []).map((f: any) => ({
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    filename: f.filename ?? null,
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    function: f.function ?? null,
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    lineNo: f.lineno ?? null,
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    colNo: f.colno ?? null,
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    context: f.context_line ? ([[f.lineno ?? 0, String(f.context_line)]] as [number, string][]) : ([] as [number, string][]),
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    inApp: Boolean(f.in_app),
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    module: f.module ?? null,
-  }));
+  const issueId = String(event.issue?.id ?? payload?.data?.issue?.id ?? event.groupID ?? '');
+  const environment = String(event.environment ?? tagObject?.environment ?? 'unknown');
+
+  const exceptions = event.exception?.values ?? [];
+  const frames = exceptions
+    .flatMap((ex) => ex.stacktrace?.frames ?? [])
+    .map((f) => ({
+      filename: f.filename ?? null,
+      function: f.function ?? null,
+      lineNo: f.lineno ?? null,
+      colNo: f.colno ?? null,
+      context: f.context_line
+        ? ([[f.lineno ?? 0, String(f.context_line)]] as Array<[number, string]>)
+        : ([] as Array<[number, string]>),
+      inApp: Boolean(f.in_app),
+      module: f.module ?? null,
+    }));
 
   return {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
     id: String(event.event_id ?? event.id ?? ''),
     issueId,
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
     projectSlug: String(event.project ?? payload?.data?.project?.slug ?? ''),
     environment,
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
     errorType: String(exceptions[0]?.type ?? event.level ?? 'error'),
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
     message: String(exceptions[0]?.value ?? event.message ?? event.title ?? ''),
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
     culprit: String(event.culprit ?? event.transaction ?? ''),
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
     timestamp: String(event.timestamp ?? new Date().toISOString()),
     stackTrace: frames,
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    tags: Object.fromEntries((event.tags ?? []).map(([k, v]: [string, string]) => [k, v])),
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    breadcrumbs: (event.breadcrumbs?.values ?? []).map((b: any) => ({
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+    tags: Object.fromEntries(tagPairs),
+    breadcrumbs: (event.breadcrumbs?.values ?? []).map((b) => ({
       type: b.type ?? 'default',
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
       category: b.category ?? '',
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
       message: b.message ?? '',
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
       timestamp: b.timestamp ?? '',
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
       level: b.level ?? 'info',
     })),
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
     release: event.release ?? null,
   };
 }

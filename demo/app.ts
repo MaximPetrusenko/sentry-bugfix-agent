@@ -23,7 +23,7 @@ export function divide(numerator: number, denominator: number): number {
 // Bug 2: ReferenceError — `users` is not defined in this scope
 export function getUser(id: string): { id: string; name: string } | undefined {
   // @ts-expect-error intentional bug: `users` is not defined
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call
+
   return (users as Array<{ id: string; name: string }>).find((u) => u.id === id);
 }
 
@@ -47,7 +47,10 @@ app.get('/divide', (req, res) => {
 app.get('/user/:id', (req, res) => {
   try {
     const user = getUser(req.params['id'] ?? '');
-    if (!user) return res.status(404).json({ error: 'User not found' });
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
     res.json(user);
   } catch (err) {
     res.status(500).json({ error: String(err) });
@@ -71,6 +74,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log('[demo-app] Try these buggy endpoints:');
     console.log(`  GET http://localhost:${port}/divide?a=10&b=0  (division by zero)`);
     console.log(`  GET http://localhost:${port}/user/1           (ReferenceError)`);
-    console.log(`  GET http://localhost:${port}/discount?price=100&discount=20  (wrong calculation)`);
+    console.log(
+      `  GET http://localhost:${port}/discount?price=100&discount=20  (wrong calculation)`,
+    );
   });
 }

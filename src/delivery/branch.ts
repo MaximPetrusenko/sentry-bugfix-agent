@@ -8,10 +8,7 @@ export interface BranchOptions {
   slug: string;
 }
 
-export async function createFixBranch(
-  octokit: Octokit,
-  options: BranchOptions,
-): Promise<string> {
+export async function createFixBranch(octokit: Octokit, options: BranchOptions): Promise<string> {
   const { owner, repo, baseBranch, issueId, slug } = options;
 
   // Get the SHA of the base branch tip
@@ -109,7 +106,6 @@ function parseDiffToFiles(diff: string): Record<string, FileChange> {
     const filePath = headerMatch[1].trim();
 
     const isDeleted = section.includes('\ndeleted file mode');
-    const isNew = section.includes('\nnew file mode');
 
     if (isDeleted) {
       files[filePath] = { content: '', deleted: true };

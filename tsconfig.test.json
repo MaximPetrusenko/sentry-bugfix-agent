@@ -4,5 +4,6 @@
     "rootDir": ".",
     "noEmit": true
   },
-  "include": ["src/**/*", "demo/**/*"]
+  "include": ["src/**/*", "demo/**/*"],
+  "exclude": ["node_modules", "dist"]
 }

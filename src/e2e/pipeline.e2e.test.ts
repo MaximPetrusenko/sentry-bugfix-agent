@@ -7,7 +7,7 @@
  * - Rate-limited runs are correctly rejected
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { SentryEvent, SentryIssue } from '../types.js';
+import type { SentryEvent } from '../types.js';
 import { createTriageEngine } from '../triage/index.js';
 import { createGuardrails } from '../guardrails/index.js';
 import { parseAgentResponse } from '../agent/anthropic-agent.js';
@@ -24,7 +24,17 @@ function makeEvent(overrides: Partial<SentryEvent> = {}): SentryEvent {
     message: 'Cannot read property of undefined',
     culprit: 'src/app.ts',
     timestamp: new Date().toISOString(),
-    stackTrace: [{ filename: 'src/app.ts', function: 'getUser', lineNo: 10, colNo: 1, context: [], inApp: true, module: null }],
+    stackTrace: [
+      {
+        filename: 'src/app.ts',
+        function: 'getUser',
+        lineNo: 10,
+        colNo: 1,
+        context: [],
+        inApp: true,
+        module: null,
+      },
+    ],
     tags: {},
     breadcrumbs: [],
     release: null,
@@ -34,7 +44,7 @@ function makeEvent(overrides: Partial<SentryEvent> = {}): SentryEvent {
 
 const mockAuditLog = {
   append: vi.fn().mockResolvedValue(undefined),
-  getPath: () => './test-audit.jsonl',
+  getPath: (): string => './test-audit.jsonl',
 };
 
 const triageConfig = {

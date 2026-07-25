@@ -1,5 +1,6 @@
 import type { Octokit } from '@octokit/rest';
-import express, { type Request, type Response } from 'express';
+import type express from 'express';
+import { type Request, type Response } from 'express';
 import type { SentryClientInterface } from '../context/sentry-client.js';
 import type { AuditLog } from '../guardrails/audit-log.js';
 
@@ -8,6 +9,19 @@ export interface FeedbackHandlerOptions {
   sentryClient: SentryClientInterface;
   auditLog: AuditLog;
   autoResolveOnMerge: boolean;
+}
+
+interface GithubPullRequest {
+  number?: number;
+  html_url?: string;
+  merged?: boolean;
+  labels?: Array<{ name: string }>;
+  head?: { ref?: string };
+}
+
+interface GithubPrPayload {
+  action?: string;
+  pull_request?: GithubPullRequest;
 }
 
 /**
@@ -25,14 +39,10 @@ export function registerFeedbackRoutes(
       return;
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-    const payload = req.body;
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    const action: string = payload?.action ?? '';
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+    const payload = req.body as GithubPrPayload | undefined;
+    const action = payload?.action ?? '';
     const pr = payload?.pull_request;
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    const labels: string[] = (pr?.labels ?? []).map((l: { name: string }) => l.name);
+    const labels = (pr?.labels ?? []).map((l) => l.name);
 
     if (!labels.includes('agent-fix')) {
       res.status(200).json({ received: true, processed: false, reason: 'not an agent-fix PR' });
@@ -47,14 +57,14 @@ export function registerFeedbackRoutes(
   });
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function handlePrEvent(action: string, pr: any, options: FeedbackHandlerOptions): Promise<void> {
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-  const branchName: string = pr?.head?.ref ?? '';
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-  const prNumber: number = pr?.number ?? 0;
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-  const prUrl: string = pr?.html_url ?? '';
+async function handlePrEvent(
+  action: string,
+  pr: GithubPullRequest | undefined,
+  options: FeedbackHandlerOptions,
+): Promise<void> {
+  const branchName = pr?.head?.ref ?? '';
+  const prNumber = pr?.number ?? 0;
+  const prUrl = pr?.html_url ?? '';
 
   // Extract Sentry issue ID from branch name (fix/<issueId>-<slug>)
   const issueIdMatch = /^fix\/([^-]+)-/.exec(branchName);
@@ -63,8 +73,7 @@ async function handlePrEvent(action: string, pr: any, options: FeedbackHandlerOp
   if (!sentryIssueId) return;
 
   if (action === 'closed') {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    const merged: boolean = pr?.merged ?? false;
+    const merged = pr?.merged ?? false;
 
     if (merged) {
       await options.auditLog.append({
@@ -80,7 +89,9 @@ async function handlePrEvent(action: string, pr: any, options: FeedbackHandlerOp
             sentryIssueId,
             `Resolved by agent-generated fix. PR: ${prUrl}`,
           );
-          console.log(`[feedback] Resolved Sentry issue ${sentryIssueId} after PR ${prNumber} merged`);
+          console.log(
+            `[feedback] Resolved Sentry issue ${sentryIssueId} after PR ${prNumber} merged`,
+          );
         } catch (err) {
           console.error(`[feedback] Failed to resolve Sentry issue ${sentryIssueId}:`, err);
         }
