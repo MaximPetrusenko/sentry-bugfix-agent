@@ -10,6 +10,7 @@ The AI coding agent needs to read files and fetch issue context. The simplest ap
 ## Decision
 
 Implement a small MCP server (`src/mcp-server/`) that exposes exactly three tools:
+
 - `read_repo_file` — reads a file from the repo, path-checked against guardrails before serving
 - `get_issue_context` — fetches Sentry issue details via the mediated client
 - `propose_diff` — accepts the agent's proposed diff for recording

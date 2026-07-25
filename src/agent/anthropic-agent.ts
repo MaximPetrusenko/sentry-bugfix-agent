@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import Anthropic from '@anthropic-ai/sdk';
+import type Anthropic from '@anthropic-ai/sdk';
 import type { IssueContext, AgentResult } from '../types.js';
 import type { AuditLog } from '../guardrails/audit-log.js';
 import type { AgentDispatcher } from './dispatcher.js';
@@ -118,8 +118,11 @@ export function parseAgentResponse(response: string): Omit<AgentResult, 'auditLo
   const diff = diffMatch?.[1]?.trim() ?? '';
 
   // Extract explanation sections
-  const rootCauseMatch = /\*\*Root cause\*\*:\s*(.+?)(?=\*\*Fix rationale\*\*|\*\*Test added\*\*|$)/s.exec(response);
-  const fixRationaleMatch = /\*\*Fix rationale\*\*:\s*(.+?)(?=\*\*Test added\*\*|$)/s.exec(response);
+  const rootCauseMatch =
+    /\*\*Root cause\*\*:\s*(.+?)(?=\*\*Fix rationale\*\*|\*\*Test added\*\*|$)/s.exec(response);
+  const fixRationaleMatch = /\*\*Fix rationale\*\*:\s*(.+?)(?=\*\*Test added\*\*|$)/s.exec(
+    response,
+  );
   const testAddedMatch = /\*\*Test added\*\*:\s*(.+?)$/m.exec(response);
 
   const rootCause = rootCauseMatch?.[1]?.trim() ?? '';

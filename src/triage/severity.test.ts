@@ -84,11 +84,7 @@ describe('classifySeverity', () => {
   });
 
   it('matches security pattern in tags', () => {
-    const result = classifySeverity(
-      makeEvent({ tags: { category: 'security' } }),
-      1,
-      baseConfig,
-    );
+    const result = classifySeverity(makeEvent({ tags: { category: 'security' } }), 1, baseConfig);
     expect(result.severity).toBe('security');
   });
 
@@ -106,11 +102,7 @@ describe('classifySeverity', () => {
   });
 
   it('pattern matching is case-insensitive', () => {
-    const result = classifySeverity(
-      makeEvent({ errorType: 'OUTOFMEMORY' }),
-      1,
-      baseConfig,
-    );
+    const result = classifySeverity(makeEvent({ errorType: 'OUTOFMEMORY' }), 1, baseConfig);
     expect(result.severity).toBe('critical');
   });
 });

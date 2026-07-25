@@ -19,7 +19,8 @@ export function createAgentDispatcher(config: Config, auditLog: AuditLog): Agent
     );
   }
 
-  if (!config.anthropic) throw new Error('anthropic config is required when agentProvider is "anthropic"');
+  if (!config.anthropic)
+    throw new Error('anthropic config is required when agentProvider is "anthropic"');
   const client = new Anthropic({ apiKey: config.anthropic.apiKey });
   return createAnthropicAgent(
     client,

@@ -99,8 +99,12 @@ export function createPipelineMcpServer(options: McpServerOptions): McpServer {
     },
     async ({ diff, explanation }) => {
       // Count lines for preview
-      const addedLines = diff.split('\n').filter((l) => l.startsWith('+') && !l.startsWith('+++')).length;
-      const removedLines = diff.split('\n').filter((l) => l.startsWith('-') && !l.startsWith('---')).length;
+      const addedLines = diff
+        .split('\n')
+        .filter((l) => l.startsWith('+') && !l.startsWith('+++')).length;
+      const removedLines = diff
+        .split('\n')
+        .filter((l) => l.startsWith('-') && !l.startsWith('---')).length;
 
       return {
         content: [

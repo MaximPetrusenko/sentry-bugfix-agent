@@ -58,18 +58,20 @@ const OpenAIConfigSchema = z.object({
 
 const GuardrailsConfigSchema = z.object({
   allowedPaths: z.array(z.string()).min(1),
-  deniedPaths: z.array(z.string()).default([
-    'infra/**',
-    'deploy/**',
-    '.github/**',
-    '**/*.lock',
-    '**/package-lock.json',
-    '**/yarn.lock',
-    '**/pnpm-lock.yaml',
-    'Dockerfile',
-    'docker-compose*.yml',
-    '.env*',
-  ]),
+  deniedPaths: z
+    .array(z.string())
+    .default([
+      'infra/**',
+      'deploy/**',
+      '.github/**',
+      '**/*.lock',
+      '**/package-lock.json',
+      '**/yarn.lock',
+      '**/pnpm-lock.yaml',
+      'Dockerfile',
+      'docker-compose*.yml',
+      '.env*',
+    ]),
   maxDiffLines: z.number().int().min(1).max(2000).default(200),
   maxAgentRunsPerHour: z.number().int().min(1).default(5),
   maxAgentRunsPerDay: z.number().int().min(1).default(20),
@@ -170,9 +172,7 @@ export function loadConfig(configPath: string): Config {
 
   const result = ConfigSchema.safeParse(raw);
   if (!result.success) {
-    const issues = result.error.issues
-      .map((i) => `  ${i.path.join('.')}: ${i.message}`)
-      .join('\n');
+    const issues = result.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Invalid configuration:\n${issues}`);
   }
   return result.data;
