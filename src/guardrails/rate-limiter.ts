@@ -37,7 +37,7 @@ export function createRateLimiter(config: RateLimiterConfig): RateLimiter {
       return true;
     },
 
-    getStats() {
+    getStats(): { hourCount: number; dayCount: number } {
       prune(hourly, 60 * 60 * 1000);
       prune(daily, 24 * 60 * 60 * 1000);
       return { hourCount: hourly.length, dayCount: daily.length };

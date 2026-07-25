@@ -13,6 +13,24 @@ export interface ListIssuesOptions {
   limit?: number;
 }
 
+interface RawSentryFrame {
+  filename?: string | null;
+  function?: string | null;
+  lineno?: number | null;
+  colno?: number | null;
+  context_line?: string | null;
+  in_app?: boolean;
+  module?: string | null;
+}
+
+interface RawSentryEvent {
+  exception?: { values?: Array<{ stacktrace?: { frames?: RawSentryFrame[] } }> };
+}
+
+interface RawSentryStats {
+  stats?: Array<[number, number]>;
+}
+
 export interface SentryClientInterface {
   listIssues(options: ListIssuesOptions): Promise<SentryIssue[]>;
   getIssue(issueId: string): Promise<SentryIssue>;
@@ -69,29 +87,18 @@ export class SentryMcpClient implements SentryClientInterface {
       throw new Error(`Sentry API error ${response.status}: ${await response.text()}`);
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const raw = (await response.json()) as any;
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-explicit-any
-    const exceptions: any[] = raw?.exception?.values ?? [];
+    const raw = (await response.json()) as RawSentryEvent;
+    const exceptions = raw.exception?.values ?? [];
 
     const frames: StackFrame[] = exceptions
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .flatMap((ex: any) => ex?.stacktrace?.frames ?? [])
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .map((f: any) => ({
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+      .flatMap((ex) => ex.stacktrace?.frames ?? [])
+      .map((f) => ({
         filename: f.filename ?? null,
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
         function: f.function ?? null,
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
         lineNo: f.lineno ?? null,
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
         colNo: f.colno ?? null,
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-        context: f.context_line ? [[f.lineno ?? 0, f.context_line]] : [],
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+        context: f.context_line ? [[f.lineno ?? 0, f.context_line] as [number, string]] : [],
         inApp: Boolean(f.in_app),
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
         module: f.module ?? null,
       }));
 
@@ -103,10 +110,8 @@ export class SentryMcpClient implements SentryClientInterface {
     const response = await fetch(url, { headers: this.headers });
     if (!response.ok) return 0;
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = (await response.json()) as any;
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-explicit-any
-    const points: [number, number][] = data?.stats ?? [];
+    const data = (await response.json()) as RawSentryStats;
+    const points = data.stats ?? [];
     return points.reduce((sum, [, count]) => sum + count, 0);
   }
 

@@ -25,30 +25,30 @@ export function createPoller(config: Config, pipeline: Pipeline): Poller {
     try {
       for (const project of config.sentry.projects.filter((p) => p !== '*')) {
         for (const env of config.sentry.environments) {
-        const issues = await client.listIssues({
-          project,
-          environment: env,
-          query: 'is:unresolved',
-          limit: 25,
-        });
+          const issues = await client.listIssues({
+            project,
+            environment: env,
+            query: 'is:unresolved',
+            limit: 25,
+          });
 
-        for (const issue of issues) {
-          if (processedIds.has(issue.id)) continue;
-          processedIds.add(issue.id);
+          for (const issue of issues) {
+            if (processedIds.has(issue.id)) continue;
+            processedIds.add(issue.id);
 
-          // Keep the processed set bounded
-          if (processedIds.size > 10_000) {
-            const first = processedIds.values().next().value;
-            if (first !== undefined) processedIds.delete(first);
+            // Keep the processed set bounded
+            if (processedIds.size > 10_000) {
+              const first = processedIds.values().next().value;
+              if (first !== undefined) processedIds.delete(first);
+            }
+
+            try {
+              const event = await issueToEvent(client, issue, env);
+              await pipeline.processEvent(event);
+            } catch (err) {
+              console.error(`[poller] Failed to process issue ${issue.id}:`, err);
+            }
           }
-
-          try {
-            const event = await issueToEvent(client, issue, env);
-            await pipeline.processEvent(event);
-          } catch (err) {
-            console.error(`[poller] Failed to process issue ${issue.id}:`, err);
-          }
-        }
         } // end env loop
       } // end project loop
     } catch (err) {
@@ -59,11 +59,11 @@ export function createPoller(config: Config, pipeline: Pipeline): Poller {
   }
 
   return {
-    start() {
+    start(): void {
       void poll();
       timer = setInterval(() => void poll(), config.sentry.pollIntervalSeconds * 1000);
     },
-    stop() {
+    stop(): void {
       if (timer !== null) {
         clearInterval(timer);
         timer = null;
