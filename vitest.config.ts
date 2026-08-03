@@ -15,15 +15,15 @@ export default defineConfig({
       // they replace had never been met, which meant `test:coverage` was always
       // red and told nobody anything.
       //
-      // The gap is concentrated in the modules that talk to the outside world —
-      // intake/, delivery/, context/ and mcp-server/ are at 0% and are where the
-      // next tests should go. Raise each floor as that lands. Branches is
-      // already at ~89%, well above the old 75, so it ratchets up here.
+      // The remaining gap is context/, delivery/, mcp-server/ and agent/, all
+      // near 0% — they are thin wrappers over the Sentry, GitHub and model APIs,
+      // so covering them means deciding how far to mock those clients. Raise
+      // each floor as that lands.
       thresholds: {
-        lines: 23,
-        functions: 65,
-        branches: 85,
-        statements: 23,
+        lines: 43,
+        functions: 69,
+        branches: 92,
+        statements: 43,
       },
     },
   },
