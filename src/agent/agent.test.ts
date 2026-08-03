@@ -1,0 +1,394 @@
+import { describe, it, expect, vi } from 'vitest';
+import type Anthropic from '@anthropic-ai/sdk';
+import type OpenAI from 'openai';
+import { createAnthropicAgent, parseAgentResponse } from './anthropic-agent.js';
+import { createOpenAIAgent } from './openai-agent.js';
+import { createAgentDispatcher } from './index.js';
+import type { AuditLog } from '../guardrails/audit-log.js';
+import type { Config } from '../config.js';
+import type { IssueContext } from '../types.js';
+
+type Mock = ReturnType<typeof vi.fn>;
+
+interface AuditEntry {
+  phase: string;
+  action: string;
+  detail?: Record<string, unknown>;
+}
+
+function makeAuditLog(): AuditLog & { entries: AuditEntry[] } {
+  const entries: AuditEntry[] = [];
+  return {
+    entries,
+    append(entry): Promise<void> {
+      entries.push(entry);
+      return Promise.resolve();
+    },
+    getPath: (): string => './test-audit.jsonl',
+  };
+}
+
+const context = {
+  triageResult: {
+    issueId: 'issue-1',
+    severity: 'major',
+    event: {
+      id: 'evt-1',
+      issueId: 'issue-1',
+      projectSlug: 'demo',
+      environment: 'staging',
+      errorType: 'TypeError',
+      message: 'boom',
+      culprit: 'src/app.ts',
+      timestamp: '2026-01-01T00:00:00Z',
+      stackTrace: [],
+      tags: {},
+      breadcrumbs: [],
+      release: null,
+    },
+    issue: {
+      id: 'issue-1',
+      title: 'boom',
+      permalink: 'https://sentry.io/issue-1',
+      firstSeen: '2026-01-01',
+      lastSeen: '2026-01-02',
+    },
+  },
+  relevantFiles: [{ path: 'src/app.ts', content: 'const a = 1;', language: 'typescript' }],
+  gitHistory: [],
+  sentryDetails: { eventCount24h: 3 },
+} as unknown as IssueContext;
+
+const GOOD_RESPONSE = `Here is the fix.
+
+\`\`\`diff
+diff --git a/src/app.ts b/src/app.ts
+--- a/src/app.ts
++++ b/src/app.ts
+@@ -1 +1 @@
+-const a = 1;
++const a = 2;
+\`\`\`
+
+**Root cause**: the value was never initialised.
+
+**Fix rationale**: initialising it removes the undefined read.
+
+**Test added**: yes — covers the undefined path.
+`;
+
+function anthropicClient(create: Mock): Anthropic {
+  return { messages: { create } } as unknown as Anthropic;
+}
+
+function anthropicReply(text: string, stopReason = 'end_turn'): unknown {
+  return {
+    content: [{ type: 'text', text }],
+    stop_reason: stopReason,
+    usage: { input_tokens: 10, output_tokens: 20 },
+  };
+}
+
+function openAIClient(create: Mock): OpenAI {
+  return { chat: { completions: { create } } } as unknown as OpenAI;
+}
+
+function openAIReply(text: string, finishReason = 'stop'): unknown {
+  return {
+    choices: [{ message: { content: text }, finish_reason: finishReason }],
+    usage: { prompt_tokens: 10, completion_tokens: 20 },
+  };
+}
+
+const anthropicConfig = { model: 'claude-opus-4-8', maxTokensPerTurn: 4096 };
+const openAIConfig = { model: 'gpt-4o', maxTokensPerTurn: 4096 };
+
+describe('parseAgentResponse', () => {
+  it('extracts the diff from the fenced block', () => {
+    const parsed = parseAgentResponse(GOOD_RESPONSE);
+    expect(parsed.success).toBe(true);
+    expect(parsed.diff).toContain('+const a = 2;');
+    expect(parsed.diff).not.toContain('```');
+  });
+
+  it('extracts root cause and fix rationale into the explanation', () => {
+    const parsed = parseAgentResponse(GOOD_RESPONSE);
+    expect(parsed.explanation).toContain('never initialised');
+    expect(parsed.explanation).toContain('removes the undefined read');
+  });
+
+  it('reads an affirmative test-added line', () => {
+    expect(parseAgentResponse(GOOD_RESPONSE).testAdded).toBe(true);
+  });
+
+  it('reads a negative test-added line', () => {
+    const parsed = parseAgentResponse(GOOD_RESPONSE.replace('yes — covers', 'no — not feasible'));
+    expect(parsed.testAdded).toBe(false);
+  });
+
+  it('fails when the response contains no diff', () => {
+    const parsed = parseAgentResponse('I could not work out what is wrong.');
+
+    expect(parsed.success).toBe(false);
+    expect(parsed.diff).toBe('');
+    expect(parsed.error).toBe('No diff found in agent response');
+  });
+
+  it('keeps some of the response as explanation when there is no diff', () => {
+    expect(parseAgentResponse('I could not work out what is wrong.').explanation).toContain(
+      'could not work out',
+    );
+  });
+
+  it('treats an empty diff block as no fix', () => {
+    expect(parseAgentResponse('```diff\n\n```').success).toBe(false);
+  });
+
+  it('succeeds on a diff with no explanation sections', () => {
+    const parsed = parseAgentResponse('```diff\n-a\n+b\n```');
+
+    expect(parsed.success).toBe(true);
+    expect(parsed.explanation).toBe('');
+    expect(parsed.testAdded).toBe(false);
+  });
+});
+
+describe('createAnthropicAgent', () => {
+  it('returns the parsed fix and an audit id', async () => {
+    const create = vi.fn().mockResolvedValue(anthropicReply(GOOD_RESPONSE));
+    const audit = makeAuditLog();
+
+    const result = await createAnthropicAgent(
+      anthropicClient(create),
+      anthropicConfig,
+      audit,
+    ).dispatch(context);
+
+    expect(result.success).toBe(true);
+    expect(result.diff).toContain('+const a = 2;');
+    expect(result.auditLogId).toBeTruthy();
+  });
+
+  it('sends the configured model and token budget', async () => {
+    const create = vi.fn().mockResolvedValue(anthropicReply(GOOD_RESPONSE));
+
+    await createAnthropicAgent(anthropicClient(create), anthropicConfig, makeAuditLog()).dispatch(
+      context,
+    );
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'claude-opus-4-8', max_tokens: 4096 }),
+    );
+  });
+
+  it('records the run from start to completion', async () => {
+    const create = vi.fn().mockResolvedValue(anthropicReply(GOOD_RESPONSE));
+    const audit = makeAuditLog();
+
+    await createAnthropicAgent(anthropicClient(create), anthropicConfig, audit).dispatch(context);
+
+    expect(audit.entries.map((e) => e.action)).toEqual([
+      'agent_started',
+      'agent_turn',
+      'agent_completed',
+    ]);
+  });
+
+  it('records token usage per turn', async () => {
+    const create = vi.fn().mockResolvedValue(anthropicReply(GOOD_RESPONSE));
+    const audit = makeAuditLog();
+
+    await createAnthropicAgent(anthropicClient(create), anthropicConfig, audit).dispatch(context);
+
+    expect(audit.entries[1]?.detail).toMatchObject({ inputTokens: 10, outputTokens: 20 });
+  });
+
+  it('stops looping once the model ends its turn', async () => {
+    const create = vi.fn().mockResolvedValue(anthropicReply(GOOD_RESPONSE));
+
+    await createAnthropicAgent(anthropicClient(create), anthropicConfig, makeAuditLog()).dispatch(
+      context,
+    );
+
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('caps the number of turns when the model never ends its turn', async () => {
+    const create = vi.fn().mockResolvedValue(anthropicReply('thinking...', 'max_tokens'));
+
+    await createAnthropicAgent(anthropicClient(create), anthropicConfig, makeAuditLog()).dispatch(
+      context,
+    );
+
+    expect(create).toHaveBeenCalledTimes(5);
+  });
+
+  it('accumulates text across turns', async () => {
+    const create = vi
+      .fn()
+      .mockResolvedValueOnce(anthropicReply('```diff\n-a\n+b\n```', 'max_tokens'))
+      .mockResolvedValueOnce(anthropicReply('\n**Test added**: yes'));
+
+    const result = await createAnthropicAgent(
+      anthropicClient(create),
+      anthropicConfig,
+      makeAuditLog(),
+    ).dispatch(context);
+
+    expect(result.testAdded).toBe(true);
+  });
+
+  it('returns a failed result rather than throwing when the API errors', async () => {
+    const create = vi.fn().mockRejectedValue(new Error('rate limited'));
+    const audit = makeAuditLog();
+
+    const result = await createAnthropicAgent(
+      anthropicClient(create),
+      anthropicConfig,
+      audit,
+    ).dispatch(context);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('rate limited');
+    expect(audit.entries.map((e) => e.action)).toContain('agent_failed');
+  });
+});
+
+describe('createOpenAIAgent', () => {
+  it('returns the parsed fix', async () => {
+    const create = vi.fn().mockResolvedValue(openAIReply(GOOD_RESPONSE));
+
+    const result = await createOpenAIAgent(
+      openAIClient(create),
+      openAIConfig,
+      makeAuditLog(),
+    ).dispatch(context);
+
+    expect(result.success).toBe(true);
+    expect(result.diff).toContain('+const a = 2;');
+  });
+
+  it('sends the system prompt as its own message', async () => {
+    const create = vi.fn().mockResolvedValue(openAIReply(GOOD_RESPONSE));
+
+    await createOpenAIAgent(openAIClient(create), openAIConfig, makeAuditLog()).dispatch(context);
+
+    const messages = (create.mock.calls[0]?.[0] as { messages: Array<{ role: string }> }).messages;
+    expect(messages[0]?.role).toBe('system');
+    expect(messages[1]?.role).toBe('user');
+  });
+
+  it('records the provider in the audit trail', async () => {
+    const create = vi.fn().mockResolvedValue(openAIReply(GOOD_RESPONSE));
+    const audit = makeAuditLog();
+
+    await createOpenAIAgent(openAIClient(create), openAIConfig, audit).dispatch(context);
+
+    expect(audit.entries[0]?.detail).toMatchObject({ provider: 'openai' });
+  });
+
+  it('stops when the model reports it finished', async () => {
+    const create = vi.fn().mockResolvedValue(openAIReply(GOOD_RESPONSE));
+
+    await createOpenAIAgent(openAIClient(create), openAIConfig, makeAuditLog()).dispatch(context);
+
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('caps the number of turns', async () => {
+    const create = vi.fn().mockResolvedValue(openAIReply('thinking...', 'length'));
+
+    await createOpenAIAgent(openAIClient(create), openAIConfig, makeAuditLog()).dispatch(context);
+
+    expect(create).toHaveBeenCalledTimes(5);
+  });
+
+  it('returns a failed result rather than throwing when the API errors', async () => {
+    const create = vi.fn().mockRejectedValue(new Error('quota exceeded'));
+
+    const result = await createOpenAIAgent(
+      openAIClient(create),
+      openAIConfig,
+      makeAuditLog(),
+    ).dispatch(context);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('quota exceeded');
+  });
+
+  it('records zeroed usage when the response omits it', async () => {
+    const create = vi.fn().mockResolvedValue({
+      choices: [{ message: { content: GOOD_RESPONSE }, finish_reason: 'stop' }],
+    });
+    const audit = makeAuditLog();
+
+    await createOpenAIAgent(openAIClient(create), openAIConfig, audit).dispatch(context);
+
+    expect(audit.entries[1]?.detail).toMatchObject({ inputTokens: 0, outputTokens: 0 });
+  });
+
+  it('survives a response with no choices', async () => {
+    const create = vi.fn().mockResolvedValue({ choices: [], usage: {} });
+    const audit = makeAuditLog();
+
+    const result = await createOpenAIAgent(openAIClient(create), openAIConfig, audit).dispatch(
+      context,
+    );
+
+    expect(result.success).toBe(false);
+    expect(audit.entries[1]?.detail).toMatchObject({ stopReason: null });
+  });
+
+  it('treats a null message content as empty text', async () => {
+    const create = vi.fn().mockResolvedValue({
+      choices: [{ message: { content: null }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 1, completion_tokens: 1 },
+    });
+
+    const result = await createOpenAIAgent(
+      openAIClient(create),
+      openAIConfig,
+      makeAuditLog(),
+    ).dispatch(context);
+
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('createAgentDispatcher', () => {
+  function config(overrides: Partial<Config>): Config {
+    return {
+      agentProvider: 'anthropic',
+      anthropic: { apiKey: 'sk-test', model: 'claude-opus-4-8', maxTokensPerTurn: 8192 },
+      ...overrides,
+    } as Config;
+  }
+
+  it('builds an Anthropic dispatcher by default', () => {
+    expect(createAgentDispatcher(config({}), makeAuditLog())).toHaveProperty('dispatch');
+  });
+
+  it('builds an OpenAI dispatcher when selected', () => {
+    const dispatcher = createAgentDispatcher(
+      config({
+        agentProvider: 'openai',
+        openai: { apiKey: 'sk-test', model: 'gpt-4o', maxTokensPerTurn: 8192 },
+      }),
+      makeAuditLog(),
+    );
+
+    expect(dispatcher).toHaveProperty('dispatch');
+  });
+
+  it('refuses to start when the selected provider has no config', () => {
+    expect(() =>
+      createAgentDispatcher(config({ agentProvider: 'openai', openai: undefined }), makeAuditLog()),
+    ).toThrow(/openai config is required/);
+  });
+
+  it('refuses to start when anthropic is selected but unconfigured', () => {
+    expect(() => createAgentDispatcher(config({ anthropic: undefined }), makeAuditLog())).toThrow(
+      /anthropic config is required/,
+    );
+  });
+});
