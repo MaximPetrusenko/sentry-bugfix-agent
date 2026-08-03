@@ -40,6 +40,11 @@ github:
       owner: 'my-org'
       repo: 'front-apps'
       baseBranch: 'main'
+      # Optional. Source files for stack frames are read over the GitHub API at
+      # baseBranch by default. Set repoRoot only if the agent has this repo
+      # mounted on disk — pointing it at the wrong tree silently feeds the model
+      # files from a different codebase.
+      # repoRoot: '/checkouts/front-apps'
 
 # Which LLM provider to use for the agent loop: anthropic | openai
 agentProvider: anthropic

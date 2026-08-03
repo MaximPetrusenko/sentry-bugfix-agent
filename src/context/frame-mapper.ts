@@ -1,6 +1,5 @@
-import { existsSync, readFileSync } from 'fs';
-import { resolve, extname } from 'path';
-import type { StackFrame, RepoFile } from '../types.js';
+import { extname } from 'path';
+import type { StackFrame } from '../types.js';
 
 const EXTENSION_TO_LANGUAGE: Record<string, string> = {
   '.ts': 'typescript',
@@ -19,47 +18,38 @@ const EXTENSION_TO_LANGUAGE: Record<string, string> = {
   '.php': 'php',
 };
 
-export interface FrameMapper {
-  mapFramesToFiles(frames: StackFrame[], repoRoot: string): RepoFile[];
+/**
+ * Repo-relative paths from a stack trace, in the order they should be read:
+ * in-app frames first, then the rest, deduplicated.
+ *
+ * This is deliberately pure — it decides *which* paths are interesting, while
+ * reading them belongs to a RepoSource. Keeping the two apart is what stops
+ * frame paths from being resolved against whatever happens to be on local disk.
+ */
+export function selectFramePaths(frames: StackFrame[]): string[] {
+  const seen = new Set<string>();
+  const paths: string[] = [];
+
+  const inApp = frames.filter((f) => f.inApp && f.filename);
+  const outOfApp = frames.filter((f) => !f.inApp && f.filename);
+
+  for (const frame of [...inApp, ...outOfApp]) {
+    if (!frame.filename) continue;
+
+    const normalized = normalizeFilename(frame.filename);
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    paths.push(normalized);
+  }
+
+  return paths;
 }
 
-export function createFrameMapper(): FrameMapper {
-  return {
-    mapFramesToFiles(frames: StackFrame[], repoRoot: string): RepoFile[] {
-      const seen = new Set<string>();
-      const files: RepoFile[] = [];
-
-      // Process in-app frames first, most recent last (deepest in stack)
-      const inApp = frames.filter((f) => f.inApp && f.filename);
-      const outOfApp = frames.filter((f) => !f.inApp && f.filename);
-      const ordered = [...inApp, ...outOfApp];
-
-      for (const frame of ordered) {
-        if (!frame.filename) continue;
-
-        const normalized = normalizeFilename(frame.filename);
-        if (seen.has(normalized)) continue;
-        seen.add(normalized);
-
-        const absolutePath = resolve(repoRoot, normalized);
-        if (!existsSync(absolutePath)) continue;
-
-        try {
-          const content = readFileSync(absolutePath, 'utf-8');
-          const ext = extname(normalized);
-          const language = EXTENSION_TO_LANGUAGE[ext] ?? 'text';
-          files.push({ path: normalized, content, language });
-        } catch {
-          // Skip unreadable files
-        }
-      }
-
-      return files;
-    },
-  };
+export function languageForPath(path: string): string {
+  return EXTENSION_TO_LANGUAGE[extname(path)] ?? 'text';
 }
 
-function normalizeFilename(filename: string): string {
+export function normalizeFilename(filename: string): string {
   // Strip common prefixes added by bundlers/transpilers
   return filename
     .replace(/^\.\//, '')

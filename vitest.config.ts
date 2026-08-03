@@ -15,15 +15,15 @@ export default defineConfig({
       // they replace had never been met, which meant `test:coverage` was always
       // red and told nobody anything.
       //
-      // The remaining gap is context/, delivery/, mcp-server/ and agent/, all
-      // near 0% — they are thin wrappers over the Sentry, GitHub and model APIs,
-      // so covering them means deciding how far to mock those clients. Raise
-      // each floor as that lands.
+      // The remaining gap is delivery/, mcp-server/ and agent/, all near 0% —
+      // they are thin wrappers over the GitHub and model APIs, so covering them
+      // means deciding how far to mock those clients. Raise each floor as that
+      // lands.
       thresholds: {
-        lines: 43,
-        functions: 69,
+        lines: 50,
+        functions: 76,
         branches: 92,
-        statements: 43,
+        statements: 50,
       },
     },
   },

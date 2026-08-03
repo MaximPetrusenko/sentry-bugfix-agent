@@ -1,21 +1,19 @@
-import type { TriageResult, IssueContext, SentryIssueDetails } from '../types.js';
-import type { GitHubRepoMapping } from '../config.js';
+import type { TriageResult, IssueContext, SentryIssueDetails, RepoFile } from '../types.js';
 import type { SentryClientInterface } from './sentry-client.js';
-import { createFrameMapper } from './frame-mapper.js';
-import { getGitHistory } from './git-history.js';
+import type { RepoSource } from './repo-source.js';
+import { selectFramePaths, languageForPath } from './frame-mapper.js';
 
 export interface ContextAssembler {
   assemble(triageResult: TriageResult): Promise<IssueContext>;
 }
 
+/** Cap on files read per issue, so a deep stack cannot fan out into many requests. */
+const MAX_FILES = 10;
+
 export function createContextAssembler(
   sentryClient: SentryClientInterface,
-  repoMapping: GitHubRepoMapping,
-  repoRoot?: string,
+  repoSource: RepoSource,
 ): ContextAssembler {
-  const frameMapper = createFrameMapper();
-  const root = repoRoot ?? process.cwd();
-
   return {
     async assemble(triageResult: TriageResult): Promise<IssueContext> {
       const { event, issueId } = triageResult;
@@ -32,17 +30,21 @@ export function createContextAssembler(
         eventCount24h,
       };
 
-      // Map stack frames to actual files in the repo
-      const allFrames = event.stackTrace;
-      const relevantFiles = frameMapper.mapFramesToFiles(allFrames, root);
+      // Read the files the stack trace points at, from the repo the issue
+      // belongs to — not from whatever is on the agent's local disk.
+      const candidatePaths = selectFramePaths(event.stackTrace).slice(0, MAX_FILES);
+      const fetched = await Promise.all(
+        candidatePaths.map(async (path) => ({ path, content: await repoSource.readFile(path) })),
+      );
 
-      // Collect git history for the relevant files
-      const filePaths = relevantFiles.map((f) => f.path);
-      const gitHistory = getGitHistory({
-        repoRoot: root,
-        filePaths,
-        maxCommits: 10,
-      });
+      const relevantFiles: RepoFile[] = fetched
+        .filter((f): f is { path: string; content: string } => f.content !== null)
+        .map((f) => ({ path: f.path, content: f.content, language: languageForPath(f.path) }));
+
+      const gitHistory = await repoSource.listCommits(
+        relevantFiles.map((f) => f.path),
+        10,
+      );
 
       return {
         triageResult,
