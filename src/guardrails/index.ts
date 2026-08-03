@@ -2,7 +2,7 @@ import type { Config } from '../config.js';
 import type { AuditLog } from './audit-log.js';
 import { createPathChecker, extractPathsFromDiff } from './path-rules.js';
 import { checkDiffSize, diffIntroducesNewDependency } from './diff-limits.js';
-import { createRateLimiter } from './rate-limiter.js';
+import { createRateLimiter, type RateLimiter } from './rate-limiter.js';
 
 export interface GuardrailResult {
   passed: boolean;
@@ -14,22 +14,24 @@ export interface Guardrails {
   validate(diff: string, issueId: string): Promise<GuardrailResult>;
 }
 
-export function createGuardrails(config: Config['guardrails'], auditLog: AuditLog): Guardrails {
+export function createGuardrails(
+  config: Config['guardrails'],
+  auditLog: AuditLog,
+  rateLimiter: RateLimiter = createRateLimiter({
+    maxPerHour: config.maxAgentRunsPerHour,
+    maxPerDay: config.maxAgentRunsPerDay,
+  }),
+): Guardrails {
   const pathChecker = createPathChecker({
     allowedPaths: config.allowedPaths,
     deniedPaths: config.deniedPaths,
   });
 
-  const rateLimiter = createRateLimiter({
-    maxPerHour: config.maxAgentRunsPerHour,
-    maxPerDay: config.maxAgentRunsPerDay,
-  });
-
   return {
     async checkRateLimit(issueId: string): Promise<boolean> {
-      const allowed = rateLimiter.checkAndConsume();
+      const allowed = await rateLimiter.checkAndConsume();
       if (!allowed) {
-        const stats = rateLimiter.getStats();
+        const stats = await rateLimiter.getStats();
         await auditLog.append({
           issueId,
           phase: 'guardrail_check',

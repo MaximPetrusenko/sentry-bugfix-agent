@@ -68,20 +68,19 @@ export function createTriageEngine(
         };
       }
 
-      // Dedup
-      if (dedupStore.hasProcessed(event.issueId)) {
+      // Dedup — atomically claim the issue so that only one instance proceeds
+      if (!(await dedupStore.markIfNew(event.issueId))) {
         return {
           issueId: event.issueId,
           severity: 'minor',
           shouldAutoFix: false,
-          reason: 'Issue already processed in this session',
+          reason: 'Issue already processed',
           event,
           issue: stub,
         };
       }
 
       const severityResult = classifySeverity(event, eventCount24h, config.severity);
-      dedupStore.markProcessed(event.issueId);
 
       if (severityResult.severity === 'security') {
         return {

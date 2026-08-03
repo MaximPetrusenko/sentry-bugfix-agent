@@ -125,3 +125,14 @@ server:
   port: 3000
   # Host to bind to
   host: '0.0.0.0'
+# Optional. Shares dedup and rate-limit state across instances and across
+# restarts. Omit this block entirely to keep both in process memory — fine for a
+# single instance, but then state resets on restart and, if you run more than one
+# instance, each enforces the guardrails.maxAgentRuns* limits independently.
+# redis:
+#   url: '${REDIS_URL}'
+#   # Namespace for this deployment's keys; set it per environment if several
+#   # deployments share one Redis.
+#   keyPrefix: 'bugfix-agent'
+#   # How long a processed issue is remembered before it could be picked up again.
+#   dedupTtlSeconds: 604800 # 7 days
