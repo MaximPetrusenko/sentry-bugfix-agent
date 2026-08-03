@@ -34,6 +34,11 @@ const GitHubRepoMappingSchema = z.object({
   owner: z.string().min(1),
   repo: z.string().min(1),
   baseBranch: z.string().min(1).default('main'),
+  // Path to a local checkout of this repo. When set, stack frames and git
+  // history are read from disk instead of the GitHub API. Leave unset unless
+  // the agent genuinely has the repo mounted — pointing it at the wrong tree
+  // feeds the model files from a different codebase.
+  repoRoot: z.string().min(1).optional(),
 });
 
 const GitHubConfigSchema = z.object({

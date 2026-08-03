@@ -6,6 +6,7 @@ import type { RateLimiter } from './guardrails/rate-limiter.js';
 import { resolveRepo } from './config.js';
 import { createTriageEngine } from './triage/index.js';
 import { createContextAssembler } from './context/index.js';
+import { createRepoSource } from './context/repo-source.js';
 import { createGuardrails } from './guardrails/index.js';
 import { createAgentDispatcher } from './agent/index.js';
 import { createDelivery } from './delivery/index.js';
@@ -120,8 +121,9 @@ export function createPipeline(
         return;
       }
 
-      // Context assembly — scoped to the resolved repo
-      const context = createContextAssembler(sentryClient, repoConfig);
+      // Context assembly — read from the repo this issue belongs to
+      const repoSource = createRepoSource(octokit, repoConfig);
+      const context = createContextAssembler(sentryClient, repoSource);
       let issueContext;
       try {
         issueContext = await context.assemble(triageResult);

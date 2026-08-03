@@ -166,6 +166,7 @@ Full example: [bugfix-agent.config.example.yaml](bugfix-agent.config.example.yam
 | `github.owner`                                | string   | required          | GitHub org or user                             |
 | `github.repo`                                 | string   | required          | Repository name                                |
 | `github.baseBranch`                           | string   | `main`            | Branch to base fix branches on                 |
+| `github.repos[].repoRoot`                     | string   | optional          | Local checkout to read from instead of the API |
 | `anthropic.apiKey`                            | string   | required          | Anthropic API key                              |
 | `anthropic.model`                             | string   | `claude-opus-4-8` | Model for agent loop                           |
 | `anthropic.maxTokensPerTurn`                  | number   | 8192              | Max tokens per agent turn                      |
@@ -221,7 +222,7 @@ Two properties matter here, and both are covered by tests that run against a rea
 
 - **Dedup and rate limiting are per-process unless Redis is configured.** Without a `redis` block the default implementations keep state in memory: it resets on restart, and if you run more than one instance each enforces its own copy of the rate limits. Set `redis.url` to share both across instances — see [Multi-instance deployments](#multi-instance-deployments).
 
-- **Stack frame → file mapping requires the repo to be present.** The pipeline currently resolves file paths against the local filesystem at the configured `repoRoot`. For remote repos, extend the `ContextAssembler` to fetch files via the GitHub API.
+- **Source files are read over the GitHub API by default.** Stack-frame paths are resolved against the configured repo at its `baseBranch`, which costs one API call per file (capped at 10 per issue). Set `github.repos[].repoRoot` to read from a local checkout instead — only do that when the agent genuinely has that repo on disk.
 
 ---
 
