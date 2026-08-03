@@ -15,11 +15,31 @@ services:
       - GITHUB_TOKEN=${GITHUB_TOKEN}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
     restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
     healthcheck:
       test: ['CMD', 'wget', '-qO-', 'http://localhost:3000/health']
       interval: 30s
       timeout: 5s
       retries: 3
+
+  # Shared dedup and rate-limit state. Without it both are per-process, so they
+  # reset on restart and each instance enforces its own limits independently.
+  # Point redis.url at this service in bugfix-agent.config.yaml.
+  redis:
+    image: redis:7-alpine
+    command: ['redis-server', '--appendonly', 'yes']
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   # Demo app — runs the intentionally buggy Express app for local E2E testing
   demo-app:
@@ -35,3 +55,4 @@ services:
 
 volumes:
   audit-logs:
+  redis-data:

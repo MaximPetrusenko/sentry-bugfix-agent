@@ -107,6 +107,19 @@ const ServerConfigSchema = z.object({
   host: z.string().default('0.0.0.0'),
 });
 
+// Optional. Without it, dedup and rate-limit state is per-process: it is lost on
+// restart, and N instances each allow the configured limit independently.
+const RedisConfigSchema = z.object({
+  url: z.string().min(1),
+  keyPrefix: z.string().default('bugfix-agent'),
+  // How long a processed issue is remembered. Defaults to 7 days.
+  dedupTtlSeconds: z
+    .number()
+    .int()
+    .min(1)
+    .default(7 * 24 * 60 * 60),
+});
+
 export const ConfigSchema = z
   .object({
     sentry: SentryConfigSchema,
@@ -127,6 +140,7 @@ export const ConfigSchema = z
     audit: AuditConfigSchema.default({}),
     feedback: FeedbackConfigSchema.default({}),
     server: ServerConfigSchema.default({}),
+    redis: RedisConfigSchema.optional(),
   })
   .superRefine((data, ctx) => {
     if (data.agentProvider === 'anthropic' && !data.anthropic) {

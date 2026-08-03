@@ -183,6 +183,29 @@ Full example: [bugfix-agent.config.example.yaml](bugfix-agent.config.example.yam
 | `audit.logPath`                               | string   | `./audit.jsonl`   | JSONL audit log path                           |
 | `server.port`                                 | number   | 3000              | Webhook server port                            |
 | `server.host`                                 | string   | `0.0.0.0`         | Webhook server bind address                    |
+| `redis.url`                                   | string   | optional          | Enables shared dedup + rate limiting           |
+| `redis.keyPrefix`                             | string   | `bugfix-agent`    | Key namespace for this deployment              |
+| `redis.dedupTtlSeconds`                       | number   | 604800            | How long a processed issue is remembered       |
+
+---
+
+## Multi-instance deployments
+
+A single instance works with no extra infrastructure, but dedup and rate-limit state then live in process memory: both reset on restart, and two instances will each admit the configured number of agent runs and can both pick up the same Sentry issue.
+
+Configuring Redis moves both into shared state:
+
+```yaml
+redis:
+  url: '${REDIS_URL}'
+```
+
+`docker-compose.yml` includes a `redis` service, so `docker-compose up -d agent` starts one alongside the agent.
+
+Two properties matter here, and both are covered by tests that run against a real Redis in CI:
+
+- **Issue claiming is atomic.** Claiming an issue is a single `SET NX EX`, not a read followed by a write, so exactly one instance can win a given issue. A check-then-act pair would let two instances both observe "unprocessed" and both open a PR.
+- **The rate limit is a shared sliding window.** Both windows live in one sorted set, and the trim/count/insert sequence runs as a Lua script so it is atomic. Concurrent instances cannot both read an under-limit count and both consume a slot.
 
 ---
 
@@ -196,7 +219,7 @@ Full example: [bugfix-agent.config.example.yaml](bugfix-agent.config.example.yam
 
 - **No UI.** The interface is: logs, JSONL audit files, and GitHub PRs. This is intentional — the pipeline is infrastructure, not an application.
 
-- **In-memory dedup and rate-limiter.** The default implementations use in-memory state and do not survive restarts. For multi-instance deployments, implement the `DedupStore` interface backed by Redis or a database.
+- **Dedup and rate limiting are per-process unless Redis is configured.** Without a `redis` block the default implementations keep state in memory: it resets on restart, and if you run more than one instance each enforces its own copy of the rate limits. Set `redis.url` to share both across instances — see [Multi-instance deployments](#multi-instance-deployments).
 
 - **Stack frame → file mapping requires the repo to be present.** The pipeline currently resolves file paths against the local filesystem at the configured `repoRoot`. For remote repos, extend the `ContextAssembler` to fetch files via the GitHub API.
 

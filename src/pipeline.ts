@@ -1,6 +1,8 @@
 import type { Config } from './config.js';
 import type { SentryEvent, TriageResult } from './types.js';
 import type { AuditLog } from './guardrails/audit-log.js';
+import type { DedupStore } from './triage/dedup.js';
+import type { RateLimiter } from './guardrails/rate-limiter.js';
 import { resolveRepo } from './config.js';
 import { createTriageEngine } from './triage/index.js';
 import { createContextAssembler } from './context/index.js';
@@ -14,7 +16,17 @@ export interface Pipeline {
   processEvent(event: SentryEvent): Promise<void>;
 }
 
-export function createPipeline(config: Config, auditLog: AuditLog): Pipeline {
+export interface PipelineStores {
+  /** Defaults to a per-process store; pass a Redis-backed one to share state across instances. */
+  dedupStore?: DedupStore;
+  rateLimiter?: RateLimiter;
+}
+
+export function createPipeline(
+  config: Config,
+  auditLog: AuditLog,
+  stores: PipelineStores = {},
+): Pipeline {
   const sentryClient = new SentryMcpClient({
     token: config.sentry.token,
     organization: config.sentry.organization,
@@ -27,8 +39,9 @@ export function createPipeline(config: Config, auditLog: AuditLog): Pipeline {
     config.sentry.environments,
     config.sentry.projects,
     config.sentry.blockedProjects,
+    stores.dedupStore,
   );
-  const guardrails = createGuardrails(config.guardrails, auditLog);
+  const guardrails = createGuardrails(config.guardrails, auditLog, stores.rateLimiter);
   const dispatcher = createAgentDispatcher(config, auditLog);
 
   return {
