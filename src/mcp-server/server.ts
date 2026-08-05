@@ -10,7 +10,12 @@ import type { SentryClientInterface } from '../context/sentry-client.js';
 export interface McpServerOptions {
   config: Config;
   sentryClient: SentryClientInterface;
-  repoRoot?: string;
+  /**
+   * Checkout the tools read from. Required, with no cwd fallback: defaulting to
+   * process.cwd() served the agent's own source tree for any path present in
+   * both repos, which is the same defect fixed in the context assembler.
+   */
+  repoRoot: string;
 }
 
 /**
@@ -18,8 +23,7 @@ export interface McpServerOptions {
  * All tool calls are logged and path-checked before execution.
  */
 export function createPipelineMcpServer(options: McpServerOptions): McpServer {
-  const { config, sentryClient } = options;
-  const repoRoot = options.repoRoot ?? process.cwd();
+  const { config, sentryClient, repoRoot } = options;
 
   const pathChecker = createPathChecker({
     allowedPaths: config.guardrails.allowedPaths,
