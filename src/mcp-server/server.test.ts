@@ -53,7 +53,7 @@ function makeSentryClient(overrides: Partial<SentryClientInterface> = {}): Sentr
   };
 }
 
-function build(options: { repoRoot?: string; sentryClient?: SentryClientInterface } = {}): {
+function build(options: { repoRoot: string; sentryClient?: SentryClientInterface }): {
   readFile: ToolHandler;
   getIssueContext: ToolHandler;
   proposeDiff: ToolHandler;
@@ -62,7 +62,7 @@ function build(options: { repoRoot?: string; sentryClient?: SentryClientInterfac
   createPipelineMcpServer({
     config: makeConfig(),
     sentryClient: options.sentryClient ?? makeSentryClient(),
-    ...(options.repoRoot === undefined ? {} : { repoRoot: options.repoRoot }),
+    repoRoot: options.repoRoot,
   });
 
   const readFile = registry.get('read_repo_file');
