@@ -28,6 +28,11 @@ sentry:
 
 github:
   token: '${GITHUB_TOKEN}'
+  # Secret for verifying GitHub webhook signatures, matching the one set on the
+  # webhook in GitHub. Required for the PR feedback loop: without it the
+  # /webhook/github route is not registered, because an unverified route lets
+  # anyone forge a "PR merged" event and resolve arbitrary Sentry issues.
+  webhookSecret: '${GITHUB_WEBHOOK_SECRET}'
   # Map each Sentry project slug to its GitHub repo.
   # The pipeline routes fix PRs to the matching repo.
   # Use sentryProject: "*" as a fallback default.

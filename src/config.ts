@@ -43,6 +43,10 @@ const GitHubRepoMappingSchema = z.object({
 
 const GitHubConfigSchema = z.object({
   token: EnvString,
+  // Secret for verifying GitHub webhook signatures. Without it the PR feedback
+  // route is not registered at all — an unverified route lets anyone forge a
+  // "PR merged" event and resolve arbitrary Sentry issues.
+  webhookSecret: EnvString.optional(),
   // Map Sentry project slugs to GitHub repos.
   // The pipeline picks the first entry whose sentryProject matches the event's project slug.
   // Add an entry with sentryProject: "*" as a fallback default.

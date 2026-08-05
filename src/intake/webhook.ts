@@ -4,15 +4,24 @@ import type { Config } from '../config.js';
 import type { Pipeline } from '../pipeline.js';
 import type { SentryEvent } from '../types.js';
 import { registerFeedbackRoutes } from '../delivery/feedback.js';
-import type { FeedbackHandlerOptions } from '../delivery/feedback.js';
+import type { FeedbackHandlerOptions, RawBodyRequest } from '../delivery/feedback.js';
 
 export function createWebhookServer(
   config: Config,
   pipeline: Pipeline,
-  feedbackOptions?: Omit<FeedbackHandlerOptions, 'autoResolveOnMerge'>,
+  feedbackOptions?: Omit<FeedbackHandlerOptions, 'autoResolveOnMerge' | 'webhookSecret'>,
 ): express.Express {
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  app.use(
+    express.json({
+      limit: '1mb',
+      // Keep the raw bytes: GitHub's HMAC is over the exact payload, and
+      // re-serializing the parsed body would not reproduce it.
+      verify: (req, _res, buf: Buffer) => {
+        (req as RawBodyRequest).rawBody = buf;
+      },
+    }),
+  );
 
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok' });
@@ -57,10 +66,17 @@ export function createWebhookServer(
   });
 
   if (feedbackOptions) {
-    registerFeedbackRoutes(app, {
-      ...feedbackOptions,
-      autoResolveOnMerge: config.feedback.autoResolveOnMerge,
-    });
+    // Fail closed: an unverified feedback route lets anyone forge a "PR merged"
+    // event and resolve arbitrary Sentry issues, so no secret means no route.
+    if (config.github.webhookSecret) {
+      registerFeedbackRoutes(app, {
+        ...feedbackOptions,
+        autoResolveOnMerge: config.feedback.autoResolveOnMerge,
+        webhookSecret: config.github.webhookSecret,
+      });
+    } else {
+      console.warn('[webhook] github.webhookSecret is not set — the PR feedback route is disabled');
+    }
   }
 
   return app;

@@ -103,6 +103,7 @@ cp bugfix-agent.config.example.yaml bugfix-agent.config.yaml
 export SENTRY_TOKEN=sntrys_...
 export SENTRY_WEBHOOK_SECRET=your-webhook-secret
 export GITHUB_TOKEN=ghp_...
+export GITHUB_WEBHOOK_SECRET=your-github-webhook-secret
 export ANTHROPIC_API_KEY=sk-ant-...
 ```
 
@@ -121,6 +122,16 @@ http://your-server:3000/webhook/sentry
 ```
 
 With secret matching `SENTRY_WEBHOOK_SECRET`.
+
+### 4b. Register the GitHub webhook (optional, for the feedback loop)
+
+To have merges recorded — and optionally resolve the Sentry issue — add a repository webhook for **Pull requests** pointing to:
+
+```
+http://your-server:3000/webhook/github
+```
+
+With secret matching `GITHUB_WEBHOOK_SECRET`. This route is only registered when `github.webhookSecret` is configured: it acts on the payload it receives, so an unverified route would let anyone forge a "PR merged" event.
 
 ### 5. Trigger a demo bug (optional)
 
@@ -154,39 +165,40 @@ A PR will appear in your GitHub repository within minutes.
 
 Full example: [bugfix-agent.config.example.yaml](bugfix-agent.config.example.yaml)
 
-| Key                                           | Type     | Default           | Description                                    |
-| --------------------------------------------- | -------- | ----------------- | ---------------------------------------------- |
-| `sentry.token`                                | string   | required          | Sentry auth token                              |
-| `sentry.webhookSecret`                        | string   | required          | Webhook signature secret                       |
-| `sentry.organization`                         | string   | required          | Sentry org slug                                |
-| `sentry.project`                              | string   | required          | Sentry project slug                            |
-| `sentry.environments`                         | string[] | required          | Allowed environments (never `production`)      |
-| `sentry.pollIntervalSeconds`                  | number   | 60                | Polling interval; set 0 to disable             |
-| `github.token`                                | string   | required          | GitHub PAT                                     |
-| `github.owner`                                | string   | required          | GitHub org or user                             |
-| `github.repo`                                 | string   | required          | Repository name                                |
-| `github.baseBranch`                           | string   | `main`            | Branch to base fix branches on                 |
-| `github.repos[].repoRoot`                     | string   | optional          | Local checkout to read from instead of the API |
-| `anthropic.apiKey`                            | string   | required          | Anthropic API key                              |
-| `anthropic.model`                             | string   | `claude-opus-4-8` | Model for agent loop                           |
-| `anthropic.maxTokensPerTurn`                  | number   | 8192              | Max tokens per agent turn                      |
-| `guardrails.allowedPaths`                     | string[] | required          | Glob patterns the agent may touch              |
-| `guardrails.deniedPaths`                      | string[] | see example       | Glob patterns always denied (takes precedence) |
-| `guardrails.maxDiffLines`                     | number   | 200               | Max changed lines before aborting              |
-| `guardrails.maxAgentRunsPerHour`              | number   | 5                 | Hourly rate limit                              |
-| `guardrails.maxAgentRunsPerDay`               | number   | 20                | Daily rate limit                               |
-| `triage.severity.criticalPatterns`            | string[] | []                | Regex → critical severity                      |
-| `triage.severity.majorPatterns`               | string[] | []                | Regex → major severity                         |
-| `triage.severity.securityPatterns`            | string[] | see example       | Regex → security (never auto-fixed)            |
-| `triage.severity.frequencyThreshold.major`    | number   | 10                | Events/24h → at least major                    |
-| `triage.severity.frequencyThreshold.critical` | number   | 100               | Events/24h → critical                          |
-| `triage.useLlmClassification`                 | boolean  | false             | Enable secondary LLM triage pass               |
-| `audit.logPath`                               | string   | `./audit.jsonl`   | JSONL audit log path                           |
-| `server.port`                                 | number   | 3000              | Webhook server port                            |
-| `server.host`                                 | string   | `0.0.0.0`         | Webhook server bind address                    |
-| `redis.url`                                   | string   | optional          | Enables shared dedup + rate limiting           |
-| `redis.keyPrefix`                             | string   | `bugfix-agent`    | Key namespace for this deployment              |
-| `redis.dedupTtlSeconds`                       | number   | 604800            | How long a processed issue is remembered       |
+| Key                                           | Type     | Default           | Description                                     |
+| --------------------------------------------- | -------- | ----------------- | ----------------------------------------------- |
+| `sentry.token`                                | string   | required          | Sentry auth token                               |
+| `sentry.webhookSecret`                        | string   | required          | Webhook signature secret                        |
+| `sentry.organization`                         | string   | required          | Sentry org slug                                 |
+| `sentry.project`                              | string   | required          | Sentry project slug                             |
+| `sentry.environments`                         | string[] | required          | Allowed environments (never `production`)       |
+| `sentry.pollIntervalSeconds`                  | number   | 60                | Polling interval; set 0 to disable              |
+| `github.token`                                | string   | required          | GitHub PAT                                      |
+| `github.webhookSecret`                        | string   | optional          | Verifies GitHub webhooks; required for feedback |
+| `github.owner`                                | string   | required          | GitHub org or user                              |
+| `github.repo`                                 | string   | required          | Repository name                                 |
+| `github.baseBranch`                           | string   | `main`            | Branch to base fix branches on                  |
+| `github.repos[].repoRoot`                     | string   | optional          | Local checkout to read from instead of the API  |
+| `anthropic.apiKey`                            | string   | required          | Anthropic API key                               |
+| `anthropic.model`                             | string   | `claude-opus-4-8` | Model for agent loop                            |
+| `anthropic.maxTokensPerTurn`                  | number   | 8192              | Max tokens per agent turn                       |
+| `guardrails.allowedPaths`                     | string[] | required          | Glob patterns the agent may touch               |
+| `guardrails.deniedPaths`                      | string[] | see example       | Glob patterns always denied (takes precedence)  |
+| `guardrails.maxDiffLines`                     | number   | 200               | Max changed lines before aborting               |
+| `guardrails.maxAgentRunsPerHour`              | number   | 5                 | Hourly rate limit                               |
+| `guardrails.maxAgentRunsPerDay`               | number   | 20                | Daily rate limit                                |
+| `triage.severity.criticalPatterns`            | string[] | []                | Regex → critical severity                       |
+| `triage.severity.majorPatterns`               | string[] | []                | Regex → major severity                          |
+| `triage.severity.securityPatterns`            | string[] | see example       | Regex → security (never auto-fixed)             |
+| `triage.severity.frequencyThreshold.major`    | number   | 10                | Events/24h → at least major                     |
+| `triage.severity.frequencyThreshold.critical` | number   | 100               | Events/24h → critical                           |
+| `triage.useLlmClassification`                 | boolean  | false             | Enable secondary LLM triage pass                |
+| `audit.logPath`                               | string   | `./audit.jsonl`   | JSONL audit log path                            |
+| `server.port`                                 | number   | 3000              | Webhook server port                             |
+| `server.host`                                 | string   | `0.0.0.0`         | Webhook server bind address                     |
+| `redis.url`                                   | string   | optional          | Enables shared dedup + rate limiting            |
+| `redis.keyPrefix`                             | string   | `bugfix-agent`    | Key namespace for this deployment               |
+| `redis.dedupTtlSeconds`                       | number   | 604800            | How long a processed issue is remembered        |
 
 ---
 
