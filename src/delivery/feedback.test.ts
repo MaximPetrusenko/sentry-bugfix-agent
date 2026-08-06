@@ -3,7 +3,7 @@ import { createHmac } from 'crypto';
 import type { AddressInfo } from 'net';
 import type { Server } from 'http';
 import type { Octokit } from '@octokit/rest';
-import { verifyGitHubSignature } from './feedback.js';
+import { verifyGitHubSignature, extractSentryIssueId } from './feedback.js';
 import { createWebhookServer } from '../intake/webhook.js';
 import type { Config } from '../config.js';
 import type { Pipeline } from '../pipeline.js';
@@ -182,6 +182,44 @@ describe('verifyGitHubSignature', () => {
   });
 });
 
+describe('extractSentryIssueId', () => {
+  it('reads the marker the PR title carries', () => {
+    expect(extractSentryIssueId({ title: 'fix: boom [sentry-1234567]' })).toBe('1234567');
+  });
+
+  it('recovers an id containing hyphens, which the branch name cannot', () => {
+    // Sentry short IDs look like MYPROJ-123. Split out of `fix/<id>-<slug>`
+    // they would truncate at the first hyphen.
+    const pr = { title: 'fix: boom [sentry-MYPROJ-123]', head: { ref: 'fix/MYPROJ-123-boom' } };
+
+    expect(extractSentryIssueId(pr)).toBe('MYPROJ-123');
+  });
+
+  it('prefers the title over the branch name', () => {
+    const pr = { title: 'fix: boom [sentry-111]', head: { ref: 'fix/222-boom' } };
+
+    expect(extractSentryIssueId(pr)).toBe('111');
+  });
+
+  it('falls back to the branch name when the title has no marker', () => {
+    expect(extractSentryIssueId({ title: 'fix: boom', head: { ref: 'fix/333-boom' } })).toBe('333');
+  });
+
+  it('ignores a marker that is not at the end of the title', () => {
+    const pr = { title: '[sentry-999] copied into a title', head: { ref: 'fix/444-x' } };
+
+    expect(extractSentryIssueId(pr)).toBe('444');
+  });
+
+  it('returns nothing for a branch the agent did not create', () => {
+    expect(extractSentryIssueId({ head: { ref: 'feature/unrelated' } })).toBeUndefined();
+  });
+
+  it('returns nothing when there is neither a title nor a branch', () => {
+    expect(extractSentryIssueId({})).toBeUndefined();
+  });
+});
+
 describe('github feedback webhook', () => {
   it('rejects an unsigned request and takes no action', async () => {
     // Regression: this route used to act on any payload that reached it, so an
@@ -281,14 +319,30 @@ describe('github feedback webhook', () => {
     );
   });
 
-  it('ignores a branch that does not carry an issue id', async () => {
+  it('ignores a PR that carries no issue id at all', async () => {
     await withFeedbackServer(
       makeConfig({ githubSecret: GH_SECRET, autoResolve: true }),
       async (h) => {
-        await h.post(prPayload({ head: { ref: 'feature/unrelated' } }));
+        await h.post(prPayload({ title: 'unrelated', head: { ref: 'feature/unrelated' } }));
 
         expect(h.entries).toEqual([]);
         expect(h.resolveIssue).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  it('resolves the issue named in the PR title, hyphens and all', async () => {
+    await withFeedbackServer(
+      makeConfig({ githubSecret: GH_SECRET, autoResolve: true }),
+      async (h) => {
+        await h.post(
+          prPayload({
+            title: 'fix: boom [sentry-MYPROJ-123]',
+            head: { ref: 'fix/MYPROJ-123-boom' },
+          }),
+        );
+
+        expect(h.resolveIssue).toHaveBeenCalledWith('MYPROJ-123', expect.any(String));
       },
     );
   });

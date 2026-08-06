@@ -19,10 +19,10 @@ export default defineConfig({
       // sentry-client, delivery/feedback, git-history (shells out to git) and
       // the process entrypoints. Raise each floor as any of that lands.
       thresholds: {
-        lines: 85,
-        functions: 88,
+        lines: 89,
+        functions: 89,
         branches: 93,
-        statements: 85,
+        statements: 89,
       },
     },
   },

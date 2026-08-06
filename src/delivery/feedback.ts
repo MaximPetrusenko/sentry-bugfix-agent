@@ -43,9 +43,28 @@ export function verifyGitHubSignature(
 interface GithubPullRequest {
   number?: number;
   html_url?: string;
+  title?: string;
   merged?: boolean;
   labels?: Array<{ name: string }>;
   head?: { ref?: string };
+}
+
+/**
+ * Recovers the Sentry issue id from a PR the agent opened.
+ *
+ * The title's `[sentry-<id>]` marker is authoritative: it is explicitly
+ * delimited. The branch name packs the id and a slug with the same `-`
+ * separator, so an id containing a hyphen cannot be split back out of it — that
+ * fallback exists only for PRs opened before the title marker was relied on.
+ */
+export function extractSentryIssueId(pr: {
+  title?: string;
+  head?: { ref?: string };
+}): string | undefined {
+  const fromTitle = /\[sentry-(.+?)\]\s*$/.exec(pr.title ?? '');
+  if (fromTitle?.[1]) return fromTitle[1];
+
+  return /^fix\/([^-]+)-/.exec(pr.head?.ref ?? '')?.[1];
 }
 
 interface GithubPrPayload {
@@ -102,14 +121,10 @@ async function handlePrEvent(
   pr: GithubPullRequest | undefined,
   options: FeedbackHandlerOptions,
 ): Promise<void> {
-  const branchName = pr?.head?.ref ?? '';
   const prNumber = pr?.number ?? 0;
   const prUrl = pr?.html_url ?? '';
 
-  // Extract Sentry issue ID from branch name (fix/<issueId>-<slug>)
-  const issueIdMatch = /^fix\/([^-]+)-/.exec(branchName);
-  const sentryIssueId = issueIdMatch?.[1];
-
+  const sentryIssueId = extractSentryIssueId(pr ?? {});
   if (!sentryIssueId) return;
 
   if (action === 'closed') {
