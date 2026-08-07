@@ -74,7 +74,9 @@ Every guardrail in this project is **enforced in code and covered by tests**:
 
 **6. Rate limits.** A sliding-window rate limiter prevents runaway behavior — the pipeline will not dispatch more than N agent runs per hour or per day (both configurable).
 
-**7. No auto-merge, ever.** The pipeline opens PRs with the `agent-fix` label and `require_review` — it cannot merge. The GitHub Actions workflow on `fix/**` branches runs CI and posts a comment, but merging always requires a human.
+**7. No auto-merge, ever.** The pipeline has no merge call in it — it opens a PR and stops. PRs are opened **as drafts**, which GitHub refuses to merge until a human explicitly marks them ready, and labelled `agent-fix`. The GitHub Actions workflow on `fix/**` branches runs CI and posts a comment.
+
+Be precise about what is enforced where: the draft state is enforced by GitHub, and the pipeline never merging is enforced by this code. **Requiring an approving review is not something this pipeline can enforce** — that is branch protection on your repository, and you should configure it. See [Locking down the review gate](#locking-down-the-review-gate).
 
 **8. Full audit log.** Every phase of every run is recorded to a JSONL file: which issue was received, how it was triaged, what context was assembled, every agent turn (input tokens, output tokens, stop reason), every tool call the agent made (which file it asked for, and whether it was served), which guardrails ran and what they decided, and whether a PR was opened. The audit log ID is embedded in the PR description for traceability.
 
@@ -203,6 +205,31 @@ Full example: [bugfix-agent.config.example.yaml](bugfix-agent.config.example.yam
 
 ---
 
+## Locking down the review gate
+
+Two of the three layers here are enforced outside your control, and one is yours to configure. Worth knowing which is which before you point this at a repo that matters.
+
+| Layer                           | Enforced by                            | What it actually stops                    |
+| ------------------------------- | -------------------------------------- | ----------------------------------------- |
+| The pipeline never merges       | This codebase — there is no merge call | The agent merging its own work            |
+| PRs open as drafts              | GitHub                                 | Merging before a human marks the PR ready |
+| An approving review is required | **Your branch protection**             | Merging without someone signing off       |
+
+The third is the one people assume is automatic. It is not — any repo collaborator can mark a draft ready and merge it themselves. If that matters to you, protect the branch the PRs target:
+
+```bash
+gh api -X PUT repos/OWNER/REPO/branches/BASE_BRANCH/protection \
+  -F required_pull_request_reviews[required_approving_review_count]=1 \
+  -F enforce_admins=true \
+  -F required_status_checks[strict]=true \
+  -F 'required_status_checks[contexts][]=Test & Lint' \
+  -F restrictions=null
+```
+
+Drafts need a paid plan on private repositories. If they are unavailable, set `github.draftPullRequests: false` and rely on branch protection alone — but do configure it, because that leaves the label and the PR body as the only signals, and neither stops a merge.
+
+---
+
 ## Multi-instance deployments
 
 A single instance works with no extra infrastructure, but dedup and rate-limit state then live in process memory: both reset on restart, and two instances will each admit the configured number of agent runs and can both pick up the same Sentry issue.
@@ -225,7 +252,9 @@ Two properties matter here, and both are covered by tests that run against a rea
 
 ## Limitations & non-goals
 
-- **Staging/development only, by design.** The config schema rejects `production` in the environments list. This is a hard constraint — the pipeline is not designed for production error volumes or blast radius.
+- **Watching production is fine; fixes never land there.** `sentry.environments` says which environments to _watch_, and production is allowed — that is usually where the errors worth fixing show up. Where a fix _goes_ is a separate setting: every PR targets the repo's `baseBranch`, so point that at your development branch and the fix flows through your normal promotion path. The pipeline has no route from a production error to a production deploy.
+
+- **Production volume is your throttle to set.** A busy production project generates far more events than staging. `guardrails.maxAgentRunsPerHour` and `maxAgentRunsPerDay` are what stop that turning into a flood of PRs — set them deliberately, and back them with Redis if you run more than one instance.
 
 - **A stopped run is retried only if the model never answered.** An issue turned away by the rate limit or a missing repo mapping is processed again on its next event. So is one whose context could not be assembled or whose model call failed on the network, a 429 or a 5xx — three times at most, so an issue that fails every time cannot use up the run limit. An issue the model did answer (no diff, a diff the guardrails blocked, a failed delivery) is not retried: each retry would cost a full agent run. The poller hands an issue over once per process, so with polling alone the retry comes after a restart.
 

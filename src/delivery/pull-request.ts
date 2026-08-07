@@ -9,6 +9,12 @@ export interface PullRequestOptions {
   issueContext: IssueContext;
   agentResult: AgentResult;
   triageResult: TriageResult;
+  /**
+   * Open the PR as a draft. GitHub refuses to merge a draft until a human marks
+   * it ready, which is the only review gate this codebase can actually enforce —
+   * a label or a note in the body is advisory and anyone can merge past it.
+   */
+  draft?: boolean;
 }
 
 export async function openPullRequest(
@@ -16,6 +22,7 @@ export async function openPullRequest(
   options: PullRequestOptions,
 ): Promise<{ url: string; number: number }> {
   const { owner, repo, branch, baseBranch, issueContext, agentResult, triageResult } = options;
+  const draft = options.draft ?? true;
   const { issue, severity } = triageResult;
   const { sentryDetails } = issueContext;
 
@@ -43,7 +50,7 @@ export async function openPullRequest(
     body,
     head: branch,
     base: baseBranch,
-    draft: false,
+    draft,
   });
 
   // Add label — create it if it doesn't exist
@@ -104,8 +111,8 @@ function buildPrBody(opts: PrBodyOptions): string {
 
   return `## Agent-Generated Bug Fix
 
-> ⚠️ **This PR was created by an automated agent. It requires human review before merging.**
-> The agent never merges — all merges are performed by humans.
+> ⚠️ **This PR was created by an automated agent and has not been reviewed by a human.**
+> The pipeline never merges. Opened as a draft, so it cannot be merged until someone marks it ready — do that only once you have reviewed the diff below.
 
 ### Sentry Issue
 

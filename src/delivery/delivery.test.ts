@@ -291,9 +291,42 @@ describe('openPullRequest', () => {
     });
 
     expect(pullsCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ head: 'fix/1', base: 'main', draft: false }),
+      expect.objectContaining({ head: 'fix/1', base: 'main', draft: true }),
     );
     expect(pr).toEqual({ url: 'https://gh/pr/7', number: 7 });
+  });
+
+  it('opens as a draft by default, which GitHub refuses to merge until marked ready', async () => {
+    const { octokit, pullsCreate } = makeOctokit();
+
+    await openPullRequest(octokit, {
+      owner: 'acme',
+      repo: 'demo',
+      branch: 'fix/1',
+      baseBranch: 'main',
+      issueContext,
+      agentResult,
+      triageResult,
+    });
+
+    expect(pullsCreate).toHaveBeenCalledWith(expect.objectContaining({ draft: true }));
+  });
+
+  it('can open a non-draft PR when drafts are unavailable', async () => {
+    const { octokit, pullsCreate } = makeOctokit();
+
+    await openPullRequest(octokit, {
+      owner: 'acme',
+      repo: 'demo',
+      branch: 'fix/1',
+      baseBranch: 'main',
+      issueContext,
+      agentResult,
+      triageResult,
+      draft: false,
+    });
+
+    expect(pullsCreate).toHaveBeenCalledWith(expect.objectContaining({ draft: false }));
   });
 
   it('puts the issue id in the title', async () => {
@@ -327,7 +360,7 @@ describe('openPullRequest', () => {
     });
 
     const body = (pullsCreate.mock.calls[0]?.[0] as { body: string }).body;
-    expect(body).toContain('requires human review before merging');
+    expect(body).toContain('has not been reviewed by a human');
     expect(body).toContain('audit-9');
     expect(body).toContain('it was null');
   });
@@ -457,6 +490,26 @@ describe('createDelivery', () => {
       number: 7,
       branch: expect.stringContaining('fix/issue-1-') as string,
     });
+  });
+
+  it('passes the draft setting through to the PR', async () => {
+    const { octokit, pullsCreate } = makeOctokit();
+
+    await createDelivery(octokit, mapping, { draftPullRequests: false }).deliver({
+      issueContext,
+      agentResult,
+      triageResult,
+    });
+
+    expect(pullsCreate).toHaveBeenCalledWith(expect.objectContaining({ draft: false }));
+  });
+
+  it('drafts by default when the caller says nothing', async () => {
+    const { octokit, pullsCreate } = makeOctokit();
+
+    await createDelivery(octokit, mapping).deliver({ issueContext, agentResult, triageResult });
+
+    expect(pullsCreate).toHaveBeenCalledWith(expect.objectContaining({ draft: true }));
   });
 
   it('targets the repo from the mapping', async () => {

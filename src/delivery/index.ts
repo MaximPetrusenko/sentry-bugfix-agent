@@ -14,7 +14,11 @@ export interface Delivery {
   deliver(input: DeliveryInput): Promise<PullRequestResult>;
 }
 
-export function createDelivery(octokit: Octokit, config: GitHubRepoMapping): Delivery {
+export function createDelivery(
+  octokit: Octokit,
+  config: GitHubRepoMapping,
+  options: { draftPullRequests?: boolean } = {},
+): Delivery {
   return {
     async deliver(input: DeliveryInput): Promise<PullRequestResult> {
       const { issueContext, agentResult, triageResult } = input;
@@ -49,6 +53,7 @@ export function createDelivery(octokit: Octokit, config: GitHubRepoMapping): Del
         issueContext,
         agentResult,
         triageResult,
+        draft: options.draftPullRequests ?? true,
       });
 
       return { url: pr.url, number: pr.number, branch };

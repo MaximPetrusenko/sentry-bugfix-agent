@@ -35,6 +35,7 @@ function makeConfig(overrides: { githubSecret?: string; autoResolve?: boolean } 
       token: 'gh',
       ...(overrides.githubSecret === undefined ? {} : { webhookSecret: overrides.githubSecret }),
       repos: [{ sentryProject: '*', owner: 'acme', repo: 'demo', baseBranch: 'main' }],
+      draftPullRequests: true,
     },
     agentProvider: 'anthropic',
     anthropic: { apiKey: 'sk', model: 'm', maxTokensPerTurn: 100 },
