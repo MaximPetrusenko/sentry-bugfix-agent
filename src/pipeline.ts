@@ -180,7 +180,9 @@ export function createPipeline(
       }
 
       // Delivery — use the resolved repo config
-      const delivery = createDelivery(octokit, repoConfig);
+      const delivery = createDelivery(octokit, repoConfig, {
+        draftPullRequests: config.github.draftPullRequests,
+      });
       try {
         const pr = await delivery.deliver({ issueContext, agentResult, triageResult });
         await auditLog.append({

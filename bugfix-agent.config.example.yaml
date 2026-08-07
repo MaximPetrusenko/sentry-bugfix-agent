@@ -33,6 +33,11 @@ github:
   # /webhook/github route is not registered, because an unverified route lets
   # anyone forge a "PR merged" event and resolve arbitrary Sentry issues.
   webhookSecret: '${GITHUB_WEBHOOK_SECRET}'
+  # Open agent PRs as drafts. GitHub will not merge a draft until a human marks
+  # it ready — the only review gate this pipeline can enforce by itself.
+  # Requiring an approving review is branch protection on your repo, not this.
+  # Set false only if drafts are unavailable (private repos on a free plan).
+  draftPullRequests: true
   # Map each Sentry project slug to its GitHub repo.
   # The pipeline routes fix PRs to the matching repo.
   # Use sentryProject: "*" as a fallback default.

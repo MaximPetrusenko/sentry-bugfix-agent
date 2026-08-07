@@ -63,6 +63,7 @@ function makeConfig(overrides: Partial<Config> = {}): Config {
     github: {
       token: 'gh-token',
       repos: [{ sentryProject: '*', owner: 'acme', repo: 'demo-app', baseBranch: 'main' }],
+      draftPullRequests: true,
     },
     agentProvider: 'anthropic',
     anthropic: { apiKey: 'sk-test', model: 'claude-opus-4-8', maxTokensPerTurn: 8192 },

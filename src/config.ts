@@ -51,6 +51,11 @@ const GitHubConfigSchema = z.object({
   // The pipeline picks the first entry whose sentryProject matches the event's project slug.
   // Add an entry with sentryProject: "*" as a fallback default.
   repos: z.array(GitHubRepoMappingSchema).min(1),
+  // Open agent PRs as drafts. GitHub will not merge a draft until a human marks
+  // it ready, which is the only review gate this pipeline can enforce itself.
+  // Turn off only if drafts are unavailable — they need a paid plan on private
+  // repos — and rely on branch protection instead.
+  draftPullRequests: z.boolean().default(true),
 });
 
 const AnthropicConfigSchema = z.object({
