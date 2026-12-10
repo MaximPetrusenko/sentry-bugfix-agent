@@ -72,6 +72,38 @@ describe('createLocalRepoSource', () => {
     }
   });
 
+  it('refuses a path that leaves the checkout, relative or absolute', async () => {
+    const parent = mkdtempSync(join(tmpdir(), 'repo-source-'));
+    try {
+      const root = join(parent, 'checkout');
+      mkdirSync(join(root, 'src'), { recursive: true });
+      // A sibling whose name starts with the checkout's: a bare prefix check would let it through.
+      mkdirSync(join(parent, 'checkout-secrets'));
+      writeFileSync(join(parent, 'secret.txt'), 'outside');
+      writeFileSync(join(parent, 'checkout-secrets/key'), 'outside');
+
+      const source = createLocalRepoSource(root);
+      expect(await source.readFile('../secret.txt')).toBeNull();
+      expect(await source.readFile('src/../../secret.txt')).toBeNull();
+      expect(await source.readFile('../checkout-secrets/key')).toBeNull();
+      expect(await source.readFile(join(parent, 'secret.txt'))).toBeNull();
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
+  });
+
+  it('still reads a path that uses `..` without leaving the checkout', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'repo-source-'));
+    try {
+      mkdirSync(join(root, 'src'));
+      writeFileSync(join(root, 'README.md'), 'hello');
+
+      expect(await createLocalRepoSource(root).readFile('src/../README.md')).toBe('hello');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('describes its origin as the local path', () => {
     expect(createLocalRepoSource('/tmp/checkout').describe()).toBe('local:/tmp/checkout');
   });

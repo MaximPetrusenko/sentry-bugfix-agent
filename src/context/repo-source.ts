@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'fs';
-import { resolve } from 'path';
+import { resolve, sep } from 'path';
 import type { GitCommit } from '../types.js';
 import type { GitHubRepoMapping } from '../config.js';
 import { getGitHistory } from './git-history.js';
@@ -23,9 +23,15 @@ export interface RepoSource {
 
 /** Reads from a checkout on local disk. */
 export function createLocalRepoSource(repoRoot: string): RepoSource {
+  const root = resolve(repoRoot);
+
   return {
     readFile(path: string): Promise<string | null> {
-      const absolute = resolve(repoRoot, path);
+      const absolute = resolve(root, path);
+      // The path comes from a Sentry stack frame or an agent tool call, and
+      // whoever can send an event chooses the frame's filename. `../..` or a
+      // leading `/` must not read a file outside the checkout into the prompt.
+      if (!absolute.startsWith(root + sep)) return Promise.resolve(null);
       if (!existsSync(absolute)) return Promise.resolve(null);
       try {
         return Promise.resolve(readFileSync(absolute, 'utf-8'));
