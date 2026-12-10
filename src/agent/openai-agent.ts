@@ -4,11 +4,12 @@ import type { IssueContext, AgentResult } from '../types.js';
 import type { AuditLog } from '../guardrails/audit-log.js';
 import type { AgentDispatcher } from './dispatcher.js';
 import { SYSTEM_PROMPT } from './prompts/system.js';
-import { buildFixRequestPrompt } from './prompts/fix-request.js';
+import { buildFixRequestPrompt, type PromptLimits } from './prompts/fix-request.js';
 
 export interface OpenAIAgentConfig {
   model: string;
   maxTokensPerTurn: number;
+  limits: PromptLimits;
 }
 
 export function createOpenAIAgent(
@@ -20,7 +21,7 @@ export function createOpenAIAgent(
     async dispatch(context: IssueContext): Promise<AgentResult> {
       const auditId = randomUUID();
       const issueId = context.triageResult.issueId;
-      const userPrompt = buildFixRequestPrompt(context);
+      const userPrompt = buildFixRequestPrompt(context, config.limits);
 
       await auditLog.append({
         issueId,

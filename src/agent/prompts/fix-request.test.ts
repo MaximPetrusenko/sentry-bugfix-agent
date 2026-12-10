@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { buildFixRequestPrompt } from './fix-request.js';
+import { buildFixRequestPrompt as build } from './fix-request.js';
 import type { IssueContext, StackFrame } from '../../types.js';
+
+const limits = { allowedPaths: ['src/**', 'lib/**'], deniedPaths: ['.env*'], maxDiffLines: 150 };
+const buildFixRequestPrompt = (context: IssueContext): string => build(context, limits);
 
 function frame(overrides: Partial<StackFrame> = {}): StackFrame {
   return {
@@ -167,5 +170,18 @@ describe('buildFixRequestPrompt', () => {
 
     expect(prompt).toContain('Ada — wip');
     expect(prompt).not.toContain('wip (');
+  });
+
+  it('states the limits the guardrails enforce, so the model does not write a diff they reject', () => {
+    const prompt = buildFixRequestPrompt(makeContext({}));
+
+    expect(prompt).toContain('may only change or create files matching: `src/**`, `lib/**`');
+    expect(prompt).toContain('may never touch files matching: `.env*`');
+    expect(prompt).toContain('at most 150 lines');
+  });
+
+  it('says so when a pattern list is empty', () => {
+    const prompt = build(makeContext({}), { ...limits, deniedPaths: [] });
+    expect(prompt).toContain('may never touch files matching: (none)');
   });
 });

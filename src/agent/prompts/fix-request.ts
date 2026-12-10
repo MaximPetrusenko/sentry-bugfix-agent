@@ -1,6 +1,13 @@
 import type { IssueContext } from '../../types.js';
+import type { Config } from '../../config.js';
 
-export function buildFixRequestPrompt(context: IssueContext): string {
+/** The guardrail limits the model is told about, so it does not write a diff they reject. */
+export type PromptLimits = Pick<
+  Config['guardrails'],
+  'allowedPaths' | 'deniedPaths' | 'maxDiffLines'
+>;
+
+export function buildFixRequestPrompt(context: IssueContext, limits: PromptLimits): string {
   const { triageResult, relevantFiles, gitHistory, sentryDetails } = context;
   const { event, severity, issue } = triageResult;
 
@@ -79,9 +86,17 @@ ${gitHistory
 
 Diagnose the root cause of this error and produce a minimal fix.
 
-Allowed file paths you may modify: determined by the guardrails configuration (files already shown above are safe to modify).
+Your diff is checked in code before anything is delivered, and rejected as a whole if it breaks one of these limits:
+
+- It may only change or create files matching: ${globList(limits.allowedPaths)}
+- It may never touch files matching: ${globList(limits.deniedPaths)} — even where a pattern above also matches
+- It may add and remove at most ${limits.maxDiffLines} lines in total
 
 Output a unified diff and explain the root cause and fix rationale as described in your system prompt.`);
 
   return sections.join('\n');
+}
+
+function globList(patterns: string[]): string {
+  return patterns.length > 0 ? patterns.map((p) => `\`${p}\``).join(', ') : '(none)';
 }
