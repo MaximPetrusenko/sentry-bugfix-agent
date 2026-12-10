@@ -15,6 +15,9 @@ export interface RedisClient {
     condition: 'NX',
   ): Promise<string | null>;
 
+  /** `DEL key` — resolves to the number of keys removed. */
+  del(key: string): Promise<number>;
+
   /** `EVAL script numKeys ...args` — used for the atomic sliding-window rate limiter. */
   eval(script: string, numKeys: number, ...args: Array<string | number>): Promise<unknown>;
 }

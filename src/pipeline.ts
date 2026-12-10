@@ -1,7 +1,7 @@
 import type { Config } from './config.js';
 import type { SentryEvent, TriageResult } from './types.js';
 import type { AuditLog } from './guardrails/audit-log.js';
-import type { DedupStore } from './triage/dedup.js';
+import { createInMemoryDedupStore, type DedupStore } from './triage/dedup.js';
 import type { RateLimiter } from './guardrails/rate-limiter.js';
 import { resolveRepo } from './config.js';
 import { createTriageEngine } from './triage/index.js';
@@ -35,12 +35,34 @@ export function createPipeline(
 
   const octokit = new Octokit({ auth: config.github.token });
 
+  const dedupStore = stores.dedupStore ?? createInMemoryDedupStore();
+
+  // A run that stops before the model has answered gives its claim back, so a
+  // later event of the issue is processed. A run the model did answer keeps
+  // the claim: no diff, a blocked diff or a failed delivery would cost a full
+  // agent run on every retry.
+  //
+  // A failure that used up a slot of the run limit is retried three times at
+  // most, so an issue that fails every time cannot take the whole limit.
+  // shortcut: the count is per process and never pruned; move it into the
+  // dedup store if many instances or millions of issues make that matter.
+  const MAX_RETRIES = 3;
+  const retries = new Map<string, number>();
+  async function retryLater(issueId: string, usedRunSlot: boolean): Promise<void> {
+    if (usedRunSlot) {
+      const count = retries.get(issueId) ?? 0;
+      if (count >= MAX_RETRIES) return;
+      retries.set(issueId, count + 1);
+    }
+    await dedupStore.release(issueId);
+  }
+
   const triage = createTriageEngine(
     config.triage,
     config.sentry.environments,
     config.sentry.projects,
     config.sentry.blockedProjects,
-    stores.dedupStore,
+    dedupStore,
   );
   const guardrails = createGuardrails(config.guardrails, auditLog, stores.rateLimiter);
   const dispatcher = createAgentDispatcher(config, auditLog);
@@ -105,6 +127,7 @@ export function createPipeline(
         console.warn(
           `[pipeline] No GitHub repo mapped for Sentry project "${event.projectSlug}", skipping`,
         );
+        await retryLater(issueId, false);
         return;
       }
 
@@ -118,6 +141,7 @@ export function createPipeline(
           detail: {},
         });
         console.warn(`[pipeline] Rate limit exceeded, skipping issue ${issueId}`);
+        await retryLater(issueId, false);
         return;
       }
 
@@ -135,6 +159,7 @@ export function createPipeline(
           detail: { error: String(err) },
         });
         console.error(`[pipeline] Context assembly failed for ${issueId}:`, err);
+        await retryLater(issueId, true);
         return;
       }
 
@@ -150,6 +175,7 @@ export function createPipeline(
           detail: { error: String(err) },
         });
         console.error(`[pipeline] Agent dispatch failed for ${issueId}:`, err);
+        await retryLater(issueId, true);
         return;
       }
 
@@ -158,11 +184,12 @@ export function createPipeline(
           issueId,
           phase: 'agent',
           action: 'agent_no_fix',
-          detail: { error: agentResult.error },
+          detail: { error: agentResult.error, retryable: agentResult.retryable ?? false },
         });
         console.warn(
           `[pipeline] Agent could not produce a fix for ${issueId}: ${agentResult.error}`,
         );
+        if (agentResult.retryable) await retryLater(issueId, true);
         return;
       }
 

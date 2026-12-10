@@ -11,6 +11,9 @@ export interface DedupStore {
    * "unprocessed" and both dispatch an agent run for the same issue.
    */
   markIfNew(issueId: string): Promise<boolean>;
+
+  /** Give a claim back, so a later event of the issue can be processed. */
+  release(issueId: string): Promise<void>;
 }
 
 /**
@@ -19,23 +22,28 @@ export interface DedupStore {
  * deployments.
  */
 export function createInMemoryDedupStore(maxSize = 50_000): DedupStore {
+  // A Set iterates in insertion order, so its first entry is the oldest claim.
   const processed = new Set<string>();
-  const insertionOrder: string[] = [];
 
   return {
     markIfNew(issueId: string): Promise<boolean> {
       if (processed.has(issueId)) return Promise.resolve(false);
 
       processed.add(issueId);
-      insertionOrder.push(issueId);
 
       // Evict oldest entries when we exceed maxSize
-      while (insertionOrder.length > maxSize) {
-        const oldest = insertionOrder.shift();
-        if (oldest !== undefined) processed.delete(oldest);
+      while (processed.size > maxSize) {
+        const oldest = processed.values().next().value;
+        if (oldest === undefined) break;
+        processed.delete(oldest);
       }
 
       return Promise.resolve(true);
+    },
+
+    release(issueId: string): Promise<void> {
+      processed.delete(issueId);
+      return Promise.resolve();
     },
   };
 }
@@ -71,6 +79,10 @@ export function createRedisDedupStore(
         'NX',
       );
       return result === 'OK';
+    },
+
+    async release(issueId: string): Promise<void> {
+      await redis.del(`${keyPrefix}:dedup:${issueId}`);
     },
   };
 }

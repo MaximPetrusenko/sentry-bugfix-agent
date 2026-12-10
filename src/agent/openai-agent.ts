@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import type OpenAI from 'openai';
+import OpenAI from 'openai';
 import type { IssueContext, AgentResult } from '../types.js';
 import type { AuditLog } from '../guardrails/audit-log.js';
 import type { AgentDispatcher } from './dispatcher.js';
@@ -111,6 +111,11 @@ export function createOpenAIAgent(
           testAdded: false,
           auditLogId: auditId,
           error: String(err),
+          // Same rule as the Anthropic agent: only network trouble, 429 and 5xx.
+          retryable:
+            err instanceof OpenAI.APIConnectionError ||
+            err instanceof OpenAI.RateLimitError ||
+            err instanceof OpenAI.InternalServerError,
         };
       }
     },

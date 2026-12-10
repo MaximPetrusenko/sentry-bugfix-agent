@@ -12,6 +12,9 @@ function createFakeRedis(): RedisClient & { keys: Map<string, { value: string; t
       keys.set(key, { value, ttl: ttlSeconds });
       return Promise.resolve('OK');
     },
+    del(key): Promise<number> {
+      return Promise.resolve(keys.delete(key) ? 1 : 0);
+    },
     eval(): Promise<unknown> {
       throw new Error('not used by the dedup store');
     },
@@ -48,6 +51,32 @@ describe('createInMemoryDedupStore', () => {
     // 'a' was evicted, so it is claimable again
     expect(await store.markIfNew('a')).toBe(true);
   });
+
+  it('makes a released issue claimable again', async () => {
+    const store = createInMemoryDedupStore();
+    await store.markIfNew('issue-1');
+    await store.release('issue-1');
+    expect(await store.markIfNew('issue-1')).toBe(true);
+    expect(await store.markIfNew('issue-1')).toBe(false);
+  });
+
+  it('ignores the release of an issue that was never claimed', async () => {
+    const store = createInMemoryDedupStore();
+    await store.release('issue-1');
+    expect(await store.markIfNew('issue-1')).toBe(true);
+  });
+
+  it('counts a released and re-claimed issue as the newest when evicting', async () => {
+    const store = createInMemoryDedupStore(2);
+    await store.markIfNew('a');
+    await store.markIfNew('b');
+    await store.release('a');
+    await store.markIfNew('a'); // order is now b, a
+    await store.markIfNew('c'); // evicts 'b', not 'a'
+
+    expect(await store.markIfNew('a')).toBe(false);
+    expect(await store.markIfNew('b')).toBe(true);
+  });
 });
 
 describe('createRedisDedupStore', () => {
@@ -74,5 +103,15 @@ describe('createRedisDedupStore', () => {
     await store.markIfNew('issue-1');
 
     expect(redis.keys.get('acme:dedup:issue-1')?.ttl).toBe(60);
+  });
+
+  it('removes the key on release, so the issue can be claimed again', async () => {
+    const redis = createFakeRedis();
+    const store = createRedisDedupStore(redis, { keyPrefix: 'acme' });
+    await store.markIfNew('issue-1');
+    await store.release('issue-1');
+
+    expect(redis.keys.has('acme:dedup:issue-1')).toBe(false);
+    expect(await store.markIfNew('issue-1')).toBe(true);
   });
 });

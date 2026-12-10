@@ -23,6 +23,9 @@ function createFakeRedis(reply: unknown): RedisClient & { calls: EvalCall[] } {
     set(): Promise<string | null> {
       throw new Error('not used by the rate limiter');
     },
+    del(): Promise<number> {
+      throw new Error('not used by the rate limiter');
+    },
     eval(script, numKeys, ...args): Promise<unknown> {
       calls.push({ script, numKeys, args });
       return Promise.resolve(reply);
