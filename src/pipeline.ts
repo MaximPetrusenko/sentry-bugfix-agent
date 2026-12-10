@@ -9,6 +9,8 @@ import { createContextAssembler } from './context/index.js';
 import { createRepoSource } from './context/repo-source.js';
 import { createGuardrails } from './guardrails/index.js';
 import { createAgentDispatcher } from './agent/index.js';
+import { connectAgentTools, type AgentTools } from './agent/tools.js';
+import { createPipelineMcpServer } from './mcp-server/index.js';
 import { createDelivery } from './delivery/index.js';
 import { SentryMcpClient } from './context/sentry-client.js';
 import { Octokit } from '@octokit/rest';
@@ -163,10 +165,21 @@ export function createPipeline(
         return;
       }
 
-      // Agent dispatch
+      // Agent dispatch. The agent's only tools are the ones our MCP server
+      // serves, bound to this issue and this repo for the length of the run.
       let agentResult;
+      let tools: AgentTools | undefined;
       try {
-        agentResult = await dispatcher.dispatch(issueContext);
+        tools = await connectAgentTools(
+          createPipelineMcpServer({
+            paths: config.guardrails,
+            sentryClient,
+            repoSource,
+            auditLog,
+            issueId,
+          }),
+        );
+        agentResult = await dispatcher.dispatch(issueContext, tools);
       } catch (err) {
         await auditLog.append({
           issueId,
@@ -177,6 +190,8 @@ export function createPipeline(
         console.error(`[pipeline] Agent dispatch failed for ${issueId}:`, err);
         await retryLater(issueId, true);
         return;
+      } finally {
+        await tools?.close();
       }
 
       if (!agentResult.success || !agentResult.diff) {

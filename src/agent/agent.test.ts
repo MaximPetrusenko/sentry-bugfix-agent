@@ -4,6 +4,7 @@ import OpenAI from 'openai';
 import { createAnthropicAgent, parseAgentResponse } from './anthropic-agent.js';
 import { createOpenAIAgent } from './openai-agent.js';
 import { createAgentDispatcher } from './index.js';
+import { LAST_TURN_NOTICE, MAX_AGENT_TURNS, type AgentTools } from './tools.js';
 import type { AuditLog } from '../guardrails/audit-log.js';
 import type { Config } from '../config.js';
 import type { IssueContext } from '../types.js';
@@ -98,6 +99,71 @@ function openAIReply(text: string, finishReason = 'stop'): unknown {
     choices: [{ message: { content: text }, finish_reason: finishReason }],
     usage: { prompt_tokens: 10, completion_tokens: 20 },
   };
+}
+
+/** Tools as the pipeline hands them over; `call` answers every read with the same file text. */
+function fakeTools(
+  call: Mock = vi.fn().mockResolvedValue({ text: 'export const b = 2;', isError: false }),
+): AgentTools & { call: Mock } {
+  return {
+    definitions: [
+      {
+        name: 'read_repo_file',
+        description: 'Read a file',
+        inputSchema: { type: 'object', properties: { file_path: { type: 'string' } } },
+      },
+    ],
+    call,
+    close: vi.fn(),
+  };
+}
+
+function anthropicToolUse(...paths: string[]): unknown {
+  return {
+    content: [
+      { type: 'text', text: 'Let me look.' },
+      ...paths.map((path, i) => ({
+        type: 'tool_use',
+        id: `toolu_${i}`,
+        name: 'read_repo_file',
+        input: { file_path: path },
+      })),
+    ],
+    stop_reason: 'tool_use',
+    usage: { input_tokens: 10, output_tokens: 20 },
+  };
+}
+
+function openAIToolCall(args: string): unknown {
+  return {
+    choices: [
+      {
+        message: {
+          role: 'assistant',
+          content: null,
+          tool_calls: [
+            {
+              id: 'call_1',
+              type: 'function',
+              function: { name: 'read_repo_file', arguments: args },
+            },
+          ],
+        },
+        finish_reason: 'tool_calls',
+      },
+    ],
+    usage: { prompt_tokens: 10, completion_tokens: 20 },
+  };
+}
+
+interface SentRequest {
+  tools?: unknown;
+  messages: Array<{ role: string; content: unknown; tool_call_id?: string }>;
+}
+
+/** The request the fake client received on its nth call. `messages` is the live array, so it shows the final history. */
+function sent(create: Mock, call: number): SentRequest {
+  return (create.mock.calls[call] as [SentRequest])[0];
 }
 
 const limits = { allowedPaths: ['src/**'], deniedPaths: ['.env*'], maxDiffLines: 200 };
@@ -221,7 +287,7 @@ describe('createAnthropicAgent', () => {
       context,
     );
 
-    expect(create).toHaveBeenCalledTimes(5);
+    expect(create).toHaveBeenCalledTimes(MAX_AGENT_TURNS);
   });
 
   it('accumulates text across turns', async () => {
@@ -252,6 +318,99 @@ describe('createAnthropicAgent', () => {
     expect(result.success).toBe(false);
     expect(result.error).toContain('rate limited');
     expect(audit.entries.map((e) => e.action)).toContain('agent_failed');
+  });
+
+  it('offers the tools to the model and answers all its calls in one message', async () => {
+    const create = vi
+      .fn()
+      .mockResolvedValueOnce(anthropicToolUse('src/b.ts', 'src/c.ts'))
+      .mockResolvedValueOnce(anthropicReply(GOOD_RESPONSE));
+    const tools = fakeTools();
+
+    const result = await createAnthropicAgent(
+      anthropicClient(create),
+      anthropicConfig,
+      makeAuditLog(),
+    ).dispatch(context, tools);
+
+    expect(result.success).toBe(true);
+    expect(sent(create, 0).tools).toEqual([
+      {
+        name: 'read_repo_file',
+        description: 'Read a file',
+        input_schema: { type: 'object', properties: { file_path: { type: 'string' } } },
+      },
+    ]);
+    expect(tools.call.mock.calls).toEqual([
+      ['read_repo_file', { file_path: 'src/b.ts' }],
+      ['read_repo_file', { file_path: 'src/c.ts' }],
+    ]);
+
+    const history = sent(create, 1).messages;
+    expect(history.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
+    expect(history[2]?.content).toEqual([
+      {
+        type: 'tool_result',
+        tool_use_id: 'toolu_0',
+        content: 'export const b = 2;',
+        is_error: false,
+      },
+      {
+        type: 'tool_result',
+        tool_use_id: 'toolu_1',
+        content: 'export const b = 2;',
+        is_error: false,
+      },
+    ]);
+  });
+
+  it('passes a refused tool call back to the model as an error result', async () => {
+    const create = vi
+      .fn()
+      .mockResolvedValueOnce(anthropicToolUse('.env'))
+      .mockResolvedValueOnce(anthropicReply(GOOD_RESPONSE));
+    const tools = fakeTools(vi.fn().mockResolvedValue({ text: 'Error: denied', isError: true }));
+
+    await createAnthropicAgent(anthropicClient(create), anthropicConfig, makeAuditLog()).dispatch(
+      context,
+      tools,
+    );
+
+    expect(sent(create, 1).messages[2]?.content).toEqual([
+      { type: 'tool_result', tool_use_id: 'toolu_0', content: 'Error: denied', is_error: true },
+    ]);
+  });
+
+  it('sends no tools when it is given none', async () => {
+    const create = vi.fn().mockResolvedValue(anthropicReply(GOOD_RESPONSE));
+
+    await createAnthropicAgent(anthropicClient(create), anthropicConfig, makeAuditLog()).dispatch(
+      context,
+    );
+
+    expect(sent(create, 0)).not.toHaveProperty('tools');
+  });
+
+  it('tells a model that keeps reading when one turn is left, and stops at the cap', async () => {
+    const create = vi.fn().mockResolvedValue(anthropicToolUse('src/b.ts'));
+
+    const result = await createAnthropicAgent(
+      anthropicClient(create),
+      anthropicConfig,
+      makeAuditLog(),
+    ).dispatch(context, fakeTools());
+
+    expect(create).toHaveBeenCalledTimes(MAX_AGENT_TURNS);
+    expect(result.success).toBe(false);
+
+    const notices = sent(create, 0).messages.filter(
+      (m) =>
+        Array.isArray(m.content) &&
+        m.content.some((block: { text?: string }) => block.text === LAST_TURN_NOTICE),
+    );
+    expect(notices).toHaveLength(1);
+    // It rides on the results of the second-to-last turn: the last request carries it.
+    expect(sent(create, 0).messages.indexOf(notices[0]!)).toBe(2 * (MAX_AGENT_TURNS - 1));
   });
 
   it.each([
@@ -321,7 +480,7 @@ describe('createOpenAIAgent', () => {
 
     await createOpenAIAgent(openAIClient(create), openAIConfig, makeAuditLog()).dispatch(context);
 
-    expect(create).toHaveBeenCalledTimes(5);
+    expect(create).toHaveBeenCalledTimes(MAX_AGENT_TURNS);
   });
 
   it('returns a failed result rather than throwing when the API errors', async () => {
@@ -335,6 +494,64 @@ describe('createOpenAIAgent', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain('quota exceeded');
+  });
+
+  it('offers the tools as functions and answers each call with a tool message', async () => {
+    const create = vi
+      .fn()
+      .mockResolvedValueOnce(openAIToolCall('{"file_path":"src/b.ts"}'))
+      .mockResolvedValueOnce(openAIReply(GOOD_RESPONSE));
+    const tools = fakeTools();
+
+    const result = await createOpenAIAgent(
+      openAIClient(create),
+      openAIConfig,
+      makeAuditLog(),
+    ).dispatch(context, tools);
+
+    expect(result.success).toBe(true);
+    expect(sent(create, 0).tools).toEqual([
+      {
+        type: 'function',
+        function: {
+          name: 'read_repo_file',
+          description: 'Read a file',
+          parameters: { type: 'object', properties: { file_path: { type: 'string' } } },
+        },
+      },
+    ]);
+    expect(tools.call).toHaveBeenCalledWith('read_repo_file', { file_path: 'src/b.ts' });
+
+    const history = sent(create, 1).messages;
+    expect(history.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'tool']);
+    expect(history[3]).toEqual({
+      role: 'tool',
+      tool_call_id: 'call_1',
+      content: 'export const b = 2;',
+    });
+  });
+
+  it('leaves arguments that are not JSON for the tool to refuse', async () => {
+    const create = vi
+      .fn()
+      .mockResolvedValueOnce(openAIToolCall('{"file_path": '))
+      .mockResolvedValueOnce(openAIReply(GOOD_RESPONSE));
+    const tools = fakeTools();
+
+    await createOpenAIAgent(openAIClient(create), openAIConfig, makeAuditLog()).dispatch(
+      context,
+      tools,
+    );
+
+    expect(tools.call).toHaveBeenCalledWith('read_repo_file', {});
+  });
+
+  it('sends no tools when it is given none', async () => {
+    const create = vi.fn().mockResolvedValue(openAIReply(GOOD_RESPONSE));
+
+    await createOpenAIAgent(openAIClient(create), openAIConfig, makeAuditLog()).dispatch(context);
+
+    expect(sent(create, 0)).not.toHaveProperty('tools');
   });
 
   it.each([

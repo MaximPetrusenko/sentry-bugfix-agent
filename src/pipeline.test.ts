@@ -162,6 +162,15 @@ describe('createPipeline', () => {
     expect(mocks.deliver).toHaveBeenCalledTimes(1);
   });
 
+  it("hands the agent the MCP server's tools, and nothing else to read with", async () => {
+    await createPipeline(makeConfig(), makeAuditLog()).processEvent(makeEvent());
+
+    const tools = (
+      mocks.dispatch.mock.calls[0] as [unknown, { definitions: Array<{ name: string }> }]
+    )[1];
+    expect(tools.definitions.map((d) => d.name)).toEqual(['read_repo_file', 'get_issue_context']);
+  });
+
   it('stops before the agent when triage declines the issue', async () => {
     const audit = makeAuditLog();
     await createPipeline(makeConfig(), audit).processEvent(

@@ -76,7 +76,7 @@ Every guardrail in this project is **enforced in code and covered by tests**:
 
 **7. No auto-merge, ever.** The pipeline opens PRs with the `agent-fix` label and `require_review` — it cannot merge. The GitHub Actions workflow on `fix/**` branches runs CI and posts a comment, but merging always requires a human.
 
-**8. Full audit log.** Every phase of every run is recorded to a JSONL file: which issue was received, how it was triaged, what context was assembled, every agent turn (input tokens, output tokens, stop reason), which guardrails ran and what they decided, and whether a PR was opened. The audit log ID is embedded in the PR description for traceability.
+**8. Full audit log.** Every phase of every run is recorded to a JSONL file: which issue was received, how it was triaged, what context was assembled, every agent turn (input tokens, output tokens, stop reason), every tool call the agent made (which file it asked for, and whether it was served), which guardrails ran and what they decided, and whether a PR was opened. The audit log ID is embedded in the PR description for traceability.
 
 ---
 
@@ -237,7 +237,7 @@ Two properties matter here, and both are covered by tests that run against a rea
 
 - **Dedup and rate limiting are per-process unless Redis is configured.** Without a `redis` block the default implementations keep state in memory: it resets on restart, and if you run more than one instance each enforces its own copy of the rate limits. Set `redis.url` to share both across instances — see [Multi-instance deployments](#multi-instance-deployments).
 
-- **Source files are read over the GitHub API by default.** Stack-frame paths are resolved against the configured repo at its `baseBranch`, which costs one API call per file (capped at 10 per issue). Set `github.repos[].repoRoot` to read from a local checkout instead — only do that when the agent genuinely has that repo on disk.
+- **Source files are read over the GitHub API by default.** Stack-frame paths are resolved against the configured repo at its `baseBranch`, which costs one API call per file (capped at 10 per issue). During its run the agent can ask for more files through the `read_repo_file` tool, one call each, from the same source and only inside `guardrails.allowedPaths`. Set `github.repos[].repoRoot` to read from a local checkout instead — only do that when the agent genuinely has that repo on disk.
 
 ---
 

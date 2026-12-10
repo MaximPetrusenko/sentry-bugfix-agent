@@ -3,6 +3,7 @@ import OpenAI from 'openai';
 import type { IssueContext, AgentResult } from '../types.js';
 import type { AuditLog } from '../guardrails/audit-log.js';
 import type { AgentDispatcher } from './dispatcher.js';
+import { LAST_TURN_NOTICE, MAX_AGENT_TURNS, type AgentTools } from './tools.js';
 import { SYSTEM_PROMPT } from './prompts/system.js';
 import { buildFixRequestPrompt, type PromptLimits } from './prompts/fix-request.js';
 
@@ -18,7 +19,7 @@ export function createOpenAIAgent(
   auditLog: AuditLog,
 ): AgentDispatcher {
   return {
-    async dispatch(context: IssueContext): Promise<AgentResult> {
+    async dispatch(context: IssueContext, tools?: AgentTools): Promise<AgentResult> {
       const auditId = randomUUID();
       const issueId = context.triageResult.issueId;
       const userPrompt = buildFixRequestPrompt(context, config.limits);
@@ -40,9 +41,20 @@ export function createOpenAIAgent(
         { role: 'user', content: userPrompt },
       ];
 
+      const toolDefinitions: OpenAI.Chat.ChatCompletionTool[] | undefined = tools?.definitions.map(
+        (tool) => ({
+          type: 'function',
+          function: {
+            name: tool.name,
+            description: tool.description,
+            parameters: tool.inputSchema,
+          },
+        }),
+      );
+
       let fullResponse = '';
       let turnCount = 0;
-      const maxTurns = 5;
+      const maxTurns = MAX_AGENT_TURNS;
 
       try {
         while (turnCount < maxTurns) {
@@ -52,6 +64,7 @@ export function createOpenAIAgent(
             model: config.model,
             max_tokens: config.maxTokensPerTurn,
             messages,
+            ...(toolDefinitions && { tools: toolDefinitions }),
           });
 
           const choice = response.choices[0];
@@ -72,6 +85,23 @@ export function createOpenAIAgent(
           });
 
           if (choice?.finish_reason === 'stop') break;
+
+          const toolCalls = choice?.message.tool_calls ?? [];
+          if (choice && toolCalls.length > 0 && tools) {
+            // The assistant message goes back as it came, then one result per call.
+            messages.push(choice.message);
+            for (const call of toolCalls) {
+              const result =
+                call.type === 'function'
+                  ? await tools.call(call.function.name, parseArguments(call.function.arguments))
+                  : { text: 'Error: unsupported tool call type' };
+              messages.push({ role: 'tool', tool_call_id: call.id, content: result.text });
+            }
+            if (turnCount === maxTurns - 1) {
+              messages.push({ role: 'user', content: LAST_TURN_NOTICE });
+            }
+            continue;
+          }
 
           messages.push({ role: 'assistant', content: text });
           messages.push({
@@ -121,4 +151,13 @@ export function createOpenAIAgent(
       }
     },
   };
+}
+
+/** Tool arguments arrive as a JSON string the model wrote. A broken one is left for the tool's schema to refuse. */
+function parseArguments(json: string): unknown {
+  try {
+    return JSON.parse(json) as unknown;
+  } catch {
+    return {};
+  }
 }
