@@ -80,6 +80,7 @@ function makeConfig(overrides: Partial<Config> = {}): Config {
         securityPatterns: ['sql injection'],
         frequencyThreshold: { major: 10, critical: 100 },
       },
+      skipPatterns: [],
       useLlmClassification: false,
     },
     audit: { logPath: './test-audit.jsonl' },

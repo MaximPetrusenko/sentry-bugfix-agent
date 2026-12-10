@@ -86,6 +86,19 @@ const GuardrailsConfigSchema = z.object({
   maxAgentRunsPerDay: z.number().int().min(1).default(20),
 });
 
+/**
+ * Faults a patch cannot fix: a dependency that is down or slow, memory, throttling.
+ * Matched against the error type and message only, and worded as whole phrases:
+ * a bare "timeout" would also skip `Cannot read properties of undefined (reading 'timeout')`.
+ */
+export const DEFAULT_SKIP_PATTERNS = [
+  'ETIMEDOUT|timed out|timeout (exceeded|expired)|deadline exceeded',
+  'ECONNRESET|ECONNREFUSED|EPIPE|EAI_AGAIN|socket hang up|connection (reset|refused|closed|lost)|unexpected EOF',
+  'out of memory|allowed memory size',
+  'too many requests|throttl(ed|ing)|rate limit exceeded',
+  'service unavailable|bad gateway|gateway time-?out',
+];
+
 const TriageConfigSchema = z.object({
   severity: z.object({
     criticalPatterns: z.array(z.string()).default([]),
@@ -98,6 +111,8 @@ const TriageConfigSchema = z.object({
       })
       .default({}),
   }),
+  // Regex → the issue is left alone: no agent run, no PR. Set [] to turn this off.
+  skipPatterns: z.array(z.string()).default(DEFAULT_SKIP_PATTERNS),
   useLlmClassification: z.boolean().default(false),
 });
 

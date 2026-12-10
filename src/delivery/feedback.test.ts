@@ -52,6 +52,7 @@ function makeConfig(overrides: { githubSecret?: string; autoResolve?: boolean } 
         securityPatterns: [],
         frequencyThreshold: { major: 10, critical: 100 },
       },
+      skipPatterns: [],
       useLlmClassification: false,
     },
     audit: { logPath: './t.jsonl' },

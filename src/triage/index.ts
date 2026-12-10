@@ -1,7 +1,7 @@
 import type { SentryEvent, SentryIssue, TriageResult } from '../types.js';
 import type { Config } from '../config.js';
 import { createInMemoryDedupStore, type DedupStore } from './dedup.js';
-import { classifySeverity } from './severity.js';
+import { classifySeverity, matchesPattern } from './severity.js';
 
 export interface TriageEngine {
   evaluate(event: SentryEvent, eventCount24h?: number): Promise<TriageResult>;
@@ -63,6 +63,21 @@ export function createTriageEngine(
           severity: 'minor',
           shouldAutoFix: false,
           reason: `Environment "${event.environment}" is not in the allowed list`,
+          event,
+          issue: stub,
+        };
+      }
+
+      // Not fixable by a code change. Checked before the claim, and on the error
+      // type and message only: a culprit or tag can contain these words by chance.
+      const subject = `${event.errorType} ${event.message}`.toLowerCase();
+      const skipPattern = config.skipPatterns.find((p) => matchesPattern(subject, {}, p));
+      if (skipPattern !== undefined) {
+        return {
+          issueId: event.issueId,
+          severity: 'minor',
+          shouldAutoFix: false,
+          reason: `Not fixable by a code change — matched skip pattern: ${skipPattern}`,
           event,
           issue: stub,
         };

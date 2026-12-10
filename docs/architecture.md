@@ -51,7 +51,7 @@ graph TD
 
 1. **Intake** — the webhook handler verifies the HMAC-SHA256 `sentry-hook-signature`, deserializes the event, checks the environment filter, and hands off to the pipeline. The poller provides a fallback for missed webhooks.
 
-2. **Triage** — the triage engine runs synchronously. It deduplicates against an in-memory set, classifies severity using configurable regex patterns and frequency thresholds, and hard-blocks security issues. The result (`TriageResult`) carries the event, issue stub, severity, and a `shouldAutoFix` flag.
+2. **Triage** — the triage engine runs synchronously. It leaves alone errors a patch cannot fix (`triage.skipPatterns`: a dependency down or slow, memory, throttling), deduplicates against an in-memory set, classifies severity using configurable regex patterns and frequency thresholds, and hard-blocks security issues. The result (`TriageResult`) carries the event, issue stub, severity, and a `shouldAutoFix` flag.
 
 3. **Context assembly** — fetches the full Sentry issue and 24h event count via the Sentry REST API, maps in-app stack frames to actual files on disk, and gathers recent git history for those files. The assembled `IssueContext` is the only input the agent receives.
 
