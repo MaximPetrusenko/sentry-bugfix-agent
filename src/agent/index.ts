@@ -14,7 +14,11 @@ export function createAgentDispatcher(config: Config, auditLog: AuditLog): Agent
     const client = new OpenAI({ apiKey: config.openai.apiKey });
     return createOpenAIAgent(
       client,
-      { model: config.openai.model, maxTokensPerTurn: config.openai.maxTokensPerTurn },
+      {
+        model: config.openai.model,
+        maxTokensPerTurn: config.openai.maxTokensPerTurn,
+        limits: config.guardrails,
+      },
       auditLog,
     );
   }
@@ -24,7 +28,11 @@ export function createAgentDispatcher(config: Config, auditLog: AuditLog): Agent
   const client = new Anthropic({ apiKey: config.anthropic.apiKey });
   return createAnthropicAgent(
     client,
-    { model: config.anthropic.model, maxTokensPerTurn: config.anthropic.maxTokensPerTurn },
+    {
+      model: config.anthropic.model,
+      maxTokensPerTurn: config.anthropic.maxTokensPerTurn,
+      limits: config.guardrails,
+    },
     auditLog,
   );
 }

@@ -100,8 +100,9 @@ function openAIReply(text: string, finishReason = 'stop'): unknown {
   };
 }
 
-const anthropicConfig = { model: 'claude-opus-4-8', maxTokensPerTurn: 4096 };
-const openAIConfig = { model: 'gpt-4o', maxTokensPerTurn: 4096 };
+const limits = { allowedPaths: ['src/**'], deniedPaths: ['.env*'], maxDiffLines: 200 };
+const anthropicConfig = { model: 'claude-opus-4-8', maxTokensPerTurn: 4096, limits };
+const openAIConfig = { model: 'gpt-4o', maxTokensPerTurn: 4096, limits };
 
 describe('parseAgentResponse', () => {
   it('extracts the diff from the fenced block', () => {
