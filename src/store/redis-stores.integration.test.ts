@@ -113,4 +113,14 @@ describe.skipIf(!redisUrl)('createRedisDedupStore against a real Redis', () => {
 
     expect(results.filter(Boolean)).toHaveLength(1);
   });
+
+  it('lets another instance claim an issue once it is released', async () => {
+    const first = createRedisDedupStore(redis, { keyPrefix });
+    const second = createRedisDedupStore(redis, { keyPrefix });
+    await first.markIfNew(issueId);
+    await first.release(issueId);
+
+    expect(await second.markIfNew(issueId)).toBe(true);
+    expect(await first.markIfNew(issueId)).toBe(false);
+  });
 });

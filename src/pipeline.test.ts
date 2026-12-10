@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Config } from './config.js';
 import type { AuditLog } from './guardrails/audit-log.js';
 import type { AgentResult, IssueContext, SentryEvent } from './types.js';
+import type { PipelineStores } from './pipeline.js';
 
 const mocks = vi.hoisted(() => ({
   assemble: vi.fn(),
@@ -296,11 +297,123 @@ describe('createPipeline', () => {
     const markIfNew = vi.fn().mockResolvedValue(false);
     const audit = makeAuditLog();
 
-    await createPipeline(makeConfig(), audit, { dedupStore: { markIfNew } }).processEvent(
-      makeEvent(),
-    );
+    await createPipeline(makeConfig(), audit, {
+      dedupStore: { markIfNew, release: vi.fn() },
+    }).processEvent(makeEvent());
 
     expect(markIfNew).toHaveBeenCalledTimes(1);
     expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
+  describe('giving a claim back', () => {
+    /** A limiter that turns the first run away and admits every later one. */
+    function limiterDenyingOnce(): NonNullable<PipelineStores['rateLimiter']> {
+      return {
+        checkAndConsume: vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true),
+        getStats: () => Promise.resolve({ hourCount: 1, dayCount: 1 }),
+      };
+    }
+
+    it('processes an issue on a later event after the rate limit turned it away', async () => {
+      const audit = makeAuditLog();
+      const pipeline = createPipeline(makeConfig(), audit, { rateLimiter: limiterDenyingOnce() });
+      const event = makeEvent();
+
+      await pipeline.processEvent(event);
+      expect(mocks.dispatch).not.toHaveBeenCalled();
+
+      await pipeline.processEvent(event);
+      expect(actions(audit)).toContain('pr_opened');
+    });
+
+    it('processes an issue once its project gets a repo mapping', async () => {
+      const config = makeConfig();
+      config.github.repos = [
+        { sentryProject: 'other-app', owner: 'acme', repo: 'other', baseBranch: 'main' },
+      ];
+      const audit = makeAuditLog();
+      const pipeline = createPipeline(config, audit);
+      const event = makeEvent();
+
+      await pipeline.processEvent(event);
+      config.github.repos[0]!.sentryProject = 'demo-app';
+      await pipeline.processEvent(event);
+
+      expect(actions(audit)).toContain('pr_opened');
+    });
+
+    it('retries after the context could not be assembled', async () => {
+      mocks.assemble.mockRejectedValueOnce(new Error('sentry 502'));
+      const audit = makeAuditLog();
+      const pipeline = createPipeline(makeConfig(), audit);
+      const event = makeEvent();
+
+      await pipeline.processEvent(event);
+      await pipeline.processEvent(event);
+
+      expect(actions(audit)).toContain('pr_opened');
+    });
+
+    it('retries after the model could not be reached', async () => {
+      mocks.dispatch.mockResolvedValueOnce(
+        agentResult({ success: false, diff: '', error: 'overloaded', retryable: true }),
+      );
+      const audit = makeAuditLog();
+      const pipeline = createPipeline(makeConfig(), audit);
+      const event = makeEvent();
+
+      await pipeline.processEvent(event);
+      await pipeline.processEvent(event);
+
+      expect(mocks.dispatch).toHaveBeenCalledTimes(2);
+      expect(actions(audit)).toContain('pr_opened');
+    });
+
+    it('stops retrying an issue that fails every time, so it cannot use up the run limit', async () => {
+      mocks.assemble.mockRejectedValue(new Error('issue not found'));
+      const pipeline = createPipeline(makeConfig(), makeAuditLog());
+      const event = makeEvent();
+
+      for (let i = 0; i < 10; i++) await pipeline.processEvent(event);
+
+      // The first attempt and three retries.
+      expect(mocks.assemble).toHaveBeenCalledTimes(4);
+    });
+
+    it.each([
+      [
+        'the model answered without a diff',
+        (): void => {
+          mocks.dispatch.mockResolvedValue(
+            agentResult({ success: false, diff: '', error: 'no idea' }),
+          );
+        },
+      ],
+      [
+        'the guardrails blocked the diff',
+        (): void => {
+          mocks.dispatch.mockResolvedValue(
+            agentResult({
+              diff: 'diff --git a/.github/x.yml b/.github/x.yml\n--- a/.github/x.yml\n+++ b/.github/x.yml\n@@ -1 +1 @@\n+x',
+            }),
+          );
+        },
+      ],
+      [
+        'delivery failed',
+        (): void => {
+          mocks.deliver.mockRejectedValue(new Error('github 502'));
+        },
+      ],
+    ])('keeps the claim when %s: a retry would cost a full agent run', async (_name, arrange) => {
+      arrange();
+      const pipeline = createPipeline(makeConfig(), makeAuditLog());
+      const event = makeEvent();
+
+      await pipeline.processEvent(event);
+      await pipeline.processEvent(event);
+
+      expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+    });
   });
 });

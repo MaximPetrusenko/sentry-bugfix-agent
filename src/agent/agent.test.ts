@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import type Anthropic from '@anthropic-ai/sdk';
-import type OpenAI from 'openai';
+import Anthropic from '@anthropic-ai/sdk';
+import OpenAI from 'openai';
 import { createAnthropicAgent, parseAgentResponse } from './anthropic-agent.js';
 import { createOpenAIAgent } from './openai-agent.js';
 import { createAgentDispatcher } from './index.js';
@@ -252,6 +252,26 @@ describe('createAnthropicAgent', () => {
     expect(result.error).toContain('rate limited');
     expect(audit.entries.map((e) => e.action)).toContain('agent_failed');
   });
+
+  it.each([
+    ['a network failure', true, new Anthropic.APIConnectionError({ message: 'socket closed' })],
+    ['a 429', true, Anthropic.APIError.generate(429, undefined, 'slow down', undefined)],
+    ['a 529', true, Anthropic.APIError.generate(529, undefined, 'overloaded', undefined)],
+    ['a 400', false, Anthropic.APIError.generate(400, undefined, 'prompt is too long', undefined)],
+    ['a 401', false, Anthropic.APIError.generate(401, undefined, 'bad key', undefined)],
+    ['a bug in this code', false, new TypeError('x is undefined')],
+  ])('%s: retryable is %s', async (_name, retryable, error) => {
+    const create = vi.fn().mockRejectedValue(error);
+
+    const result = await createAnthropicAgent(
+      anthropicClient(create),
+      anthropicConfig,
+      makeAuditLog(),
+    ).dispatch(context);
+
+    expect(result.success).toBe(false);
+    expect(result.retryable).toBe(retryable);
+  });
 });
 
 describe('createOpenAIAgent', () => {
@@ -314,6 +334,22 @@ describe('createOpenAIAgent', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain('quota exceeded');
+  });
+
+  it.each([
+    ['a network failure', true, new OpenAI.APIConnectionError({ message: 'socket closed' })],
+    ['a 503', true, OpenAI.APIError.generate(503, undefined, 'unavailable', new Headers())],
+    ['a 400', false, OpenAI.APIError.generate(400, undefined, 'context too long', new Headers())],
+  ])('%s: retryable is %s', async (_name, retryable, error) => {
+    const create = vi.fn().mockRejectedValue(error);
+
+    const result = await createOpenAIAgent(
+      openAIClient(create),
+      openAIConfig,
+      makeAuditLog(),
+    ).dispatch(context);
+
+    expect(result.retryable).toBe(retryable);
   });
 
   it('records zeroed usage when the response omits it', async () => {

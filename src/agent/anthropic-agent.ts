@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import type Anthropic from '@anthropic-ai/sdk';
+import Anthropic from '@anthropic-ai/sdk';
 import type { IssueContext, AgentResult } from '../types.js';
 import type { AuditLog } from '../guardrails/audit-log.js';
 import type { AgentDispatcher } from './dispatcher.js';
@@ -106,6 +106,12 @@ export function createAnthropicAgent(
           testAdded: false,
           auditLogId: auditId,
           error: String(err),
+          // Network trouble, 429 and 5xx (529 included) can pass. Any other
+          // failure is this request's own and would fail the same way again.
+          retryable:
+            err instanceof Anthropic.APIConnectionError ||
+            err instanceof Anthropic.RateLimitError ||
+            err instanceof Anthropic.InternalServerError,
         };
       }
     },

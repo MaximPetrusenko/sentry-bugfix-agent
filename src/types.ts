@@ -92,6 +92,8 @@ export interface AgentResult {
   testAdded: boolean;
   auditLogId: string;
   error?: string;
+  /** The model never answered (network, 429, 5xx), so the same run can succeed later. */
+  retryable?: boolean;
 }
 
 export interface PullRequestResult {

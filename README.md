@@ -227,6 +227,8 @@ Two properties matter here, and both are covered by tests that run against a rea
 
 - **Staging/development only, by design.** The config schema rejects `production` in the environments list. This is a hard constraint — the pipeline is not designed for production error volumes or blast radius.
 
+- **A stopped run is retried only if the model never answered.** An issue turned away by the rate limit or a missing repo mapping is processed again on its next event. So is one whose context could not be assembled or whose model call failed on the network, a 429 or a 5xx — three times at most, so an issue that fails every time cannot use up the run limit. An issue the model did answer (no diff, a diff the guardrails blocked, a failed delivery) is not retried: each retry would cost a full agent run. The poller hands an issue over once per process, so with polling alone the retry comes after a restart.
+
 - **Not a replacement for code review.** AI fixes can be wrong, incomplete, or subtly incorrect. Every PR requires human review. The pipeline exists to save you the time of triaging, gathering context, and drafting an initial fix — not to replace engineering judgment.
 
 - **LLM fixes can be wrong.** That is why review is mandatory, guardrails block the most dangerous operations, and the full audit log is always available. Treat every agent-generated PR as a starting point, not a final answer.
