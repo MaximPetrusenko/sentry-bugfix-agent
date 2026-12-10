@@ -41,6 +41,7 @@ function makeConfig(overrides: Partial<Config['sentry']> = {}): Config {
         securityPatterns: ['security'],
         frequencyThreshold: { major: 10, critical: 100 },
       },
+      skipPatterns: [],
       useLlmClassification: false,
     },
     audit: { logPath: './test-audit.jsonl' },

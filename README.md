@@ -192,6 +192,7 @@ Full example: [bugfix-agent.config.example.yaml](bugfix-agent.config.example.yam
 | `triage.severity.securityPatterns`            | string[] | see example       | Regex → security (never auto-fixed)             |
 | `triage.severity.frequencyThreshold.major`    | number   | 10                | Events/24h → at least major                     |
 | `triage.severity.frequencyThreshold.critical` | number   | 100               | Events/24h → critical                           |
+| `triage.skipPatterns`                         | string[] | see example       | Regex → not fixable in code (no agent run)      |
 | `triage.useLlmClassification`                 | boolean  | false             | Enable secondary LLM triage pass                |
 | `audit.logPath`                               | string   | `./audit.jsonl`   | JSONL audit log path                            |
 | `server.port`                                 | number   | 3000              | Webhook server port                             |

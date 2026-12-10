@@ -118,6 +118,15 @@ triage:
     frequencyThreshold:
       major: 10 # events in 24h → at least major
       critical: 100 # events in 24h → critical
+  # Errors a patch cannot fix (a dependency down or slow, memory, throttling) are
+  # left alone: no agent run, no PR. Regex, matched against the error type and
+  # message. Omit to use the built-in list below; set [] to turn this off.
+  # skipPatterns:
+  #   - 'ETIMEDOUT|timed out|timeout (exceeded|expired)|deadline exceeded'
+  #   - 'ECONNRESET|ECONNREFUSED|EPIPE|EAI_AGAIN|socket hang up|connection (reset|refused|closed|lost)|unexpected EOF'
+  #   - 'out of memory|allowed memory size'
+  #   - 'too many requests|throttl(ed|ing)|rate limit exceeded'
+  #   - 'service unavailable|bad gateway|gateway time-?out'
   # Enable LLM-based secondary classification (uses Anthropic API)
   useLlmClassification: false
 

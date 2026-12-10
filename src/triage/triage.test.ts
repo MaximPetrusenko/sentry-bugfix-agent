@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createTriageEngine } from './index.js';
 import type { SentryEvent } from '../types.js';
+import { DEFAULT_SKIP_PATTERNS } from '../config.js';
 
 const baseTriageConfig = {
   severity: {
@@ -9,6 +10,7 @@ const baseTriageConfig = {
     securityPatterns: ['sql injection', 'xss'],
     frequencyThreshold: { major: 10, critical: 100 },
   },
+  skipPatterns: [],
   useLlmClassification: false,
 };
 
@@ -118,5 +120,53 @@ describe('createTriageEngine', () => {
     const engine = createTriageEngine(baseTriageConfig, ['staging'], ['*'], []);
     const result = await engine.evaluate(makeEvent({ projectSlug: 'any-project' }), 1);
     expect(result.shouldAutoFix).toBe(true);
+  });
+
+  describe('skip patterns', () => {
+    const withDefaults = { ...baseTriageConfig, skipPatterns: DEFAULT_SKIP_PATTERNS };
+
+    it.each([
+      ['Error', 'connect ECONNREFUSED 10.0.0.5:5432'],
+      [
+        'GuzzleHttp\\Exception\\ConnectException',
+        'cURL error 28: Operation timed out after 30001 milliseconds',
+      ],
+      ['Error', 'Allowed memory size of 134217728 bytes exhausted'],
+      ['ThrottlingException', 'Rate exceeded'],
+      ['Error', 'Request failed with status code 503: Service Unavailable'],
+    ])('skips %s: %s', async (errorType, message) => {
+      const engine = createTriageEngine(withDefaults, ['staging'], ['*'], []);
+      const result = await engine.evaluate(makeEvent({ errorType, message }), 1);
+      expect(result.shouldAutoFix).toBe(false);
+      expect(result.reason).toContain('Not fixable by a code change');
+    });
+
+    it('does not skip a code bug that only mentions one of the words', async () => {
+      const engine = createTriageEngine(withDefaults, ['staging'], ['*'], []);
+      const result = await engine.evaluate(
+        makeEvent({
+          errorType: 'TypeError',
+          message: "Cannot read properties of undefined (reading 'timeout')",
+          // The culprit and tags are not matched: they hold these words by chance.
+          culprit: 'src/http/connection-refused-handler.ts',
+          tags: { transaction: 'GET /out-of-memory-report' },
+        }),
+        1,
+      );
+      expect(result.shouldAutoFix).toBe(true);
+    });
+
+    it('does not claim a skipped issue, so a later, different event is judged afresh', async () => {
+      const engine = createTriageEngine(withDefaults, ['staging'], ['*'], []);
+      await engine.evaluate(makeEvent({ message: 'socket hang up' }), 1);
+      const result = await engine.evaluate(makeEvent({ message: 'x is not a function' }), 1);
+      expect(result.shouldAutoFix).toBe(true);
+    });
+
+    it('skips nothing when the list is empty', async () => {
+      const engine = createTriageEngine(baseTriageConfig, ['staging'], ['*'], []);
+      const result = await engine.evaluate(makeEvent({ message: 'socket hang up' }), 1);
+      expect(result.shouldAutoFix).toBe(true);
+    });
   });
 });

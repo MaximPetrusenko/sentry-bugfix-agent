@@ -54,6 +54,7 @@ const triageConfig = {
     securityPatterns: ['sql injection', 'xss', 'security'],
     frequencyThreshold: { major: 10, critical: 100 },
   },
+  skipPatterns: [],
   useLlmClassification: false,
 };
 

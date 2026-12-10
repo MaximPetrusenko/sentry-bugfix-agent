@@ -65,7 +65,11 @@ export function classifySeverity(
   return { severity: 'minor', reason: 'No elevated severity patterns matched' };
 }
 
-function matchesPattern(subject: string, tags: Record<string, string>, pattern: string): boolean {
+export function matchesPattern(
+  subject: string,
+  tags: Record<string, string>,
+  pattern: string,
+): boolean {
   try {
     const regex = new RegExp(pattern, 'i');
     if (regex.test(subject)) return true;
