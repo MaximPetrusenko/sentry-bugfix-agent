@@ -17,6 +17,17 @@ Implement a small MCP server (`src/mcp-server/`) that exposes exactly three tool
 
 Every tool call is logged. Path checking runs inside the MCP server before any file is served.
 
+## Update, 2026-12-11
+
+Until this date nothing connected the agent to the server: the model was called without tools, so the decision above was not in force. It is now. The pipeline starts one server per agent run, bound to that run's issue and repo, and the agents reach it through an in-process MCP client (`src/agent/tools.ts`).
+
+What changed against the text above:
+
+- **Two tools, not three.** `propose_diff` is removed. It answered that the diff was "recorded" and recorded nothing, and the diff already has one way out: the fenced block in the agent's answer, which the guardrails validate.
+- `read_repo_file` reads through the same `RepoSource` as context assembly (GitHub API or a local checkout), not from the working directory. Before the path rules run, the path is normalized, so `src/../.env` is judged as `.env`.
+- `get_issue_context` serves only the issue the run is fixing. The error text in the prompt is written by whoever sends the event, and it should not be able to make the model read other issues.
+- Every call is written to the audit log as `tool_call`, served or refused.
+
 ## Consequences
 
 - Agent tool calls are fully auditable — the MCP server is in our code, not a black box.

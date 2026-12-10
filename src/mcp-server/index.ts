@@ -1,1 +1,1 @@
-export { createPipelineMcpServer, startMcpServer } from './server.js';
+export { createPipelineMcpServer, type McpServerOptions } from './server.js';

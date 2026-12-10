@@ -53,9 +53,9 @@ graph TD
 
 2. **Triage** — the triage engine runs synchronously. It leaves alone errors a patch cannot fix (`triage.skipPatterns`: a dependency down or slow, memory, throttling), deduplicates against an in-memory set, classifies severity using configurable regex patterns and frequency thresholds, and hard-blocks security issues. The result (`TriageResult`) carries the event, issue stub, severity, and a `shouldAutoFix` flag.
 
-3. **Context assembly** — fetches the full Sentry issue and 24h event count via the Sentry REST API, maps in-app stack frames to actual files on disk, and gathers recent git history for those files. The assembled `IssueContext` is the only input the agent receives.
+3. **Context assembly** — fetches the full Sentry issue and 24h event count via the Sentry REST API, maps in-app stack frames to actual files on disk, and gathers recent git history for those files. The assembled `IssueContext` is the agent's starting input; anything more it has to ask for through the tools in the next step.
 
-4. **Agent dispatch** — the `AgentDispatcher` interface decouples the pipeline from any specific agent backend. The default implementation (`AnthropicAgent`) runs a multi-turn conversation with the Anthropic API. Every turn is logged to the JSONL audit trail. The agent also has access to our own MCP server (read-only file access, issue context fetch, diff proposal) so its file operations are mediated and logged.
+4. **Agent dispatch** — the `AgentDispatcher` interface decouples the pipeline from any specific agent backend. The default implementation (`AnthropicAgent`) runs a multi-turn conversation with the Anthropic API. Every turn is logged to the JSONL audit trail. For each run the pipeline starts our own MCP server, bound to that run's issue and repo, and hands its tools to the agent: `read_repo_file` (read-only, checked against the path rules, read from the same source as the context) and `get_issue_context` (the run's own issue only). They are the agent's only tools, and every call is logged. The fix request also states the limits the guardrails enforce (allowed paths, denied paths, diff size), so the agent does not write a diff that is then thrown away.
 
 5. **Guardrails** — after the agent produces a diff, four checks run in order:
    - Dependency manifest check (fail-fast, cheapest)

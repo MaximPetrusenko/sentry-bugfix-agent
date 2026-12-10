@@ -3,6 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { IssueContext, AgentResult } from '../types.js';
 import type { AuditLog } from '../guardrails/audit-log.js';
 import type { AgentDispatcher } from './dispatcher.js';
+import { LAST_TURN_NOTICE, MAX_AGENT_TURNS, type AgentTools } from './tools.js';
 import { SYSTEM_PROMPT } from './prompts/system.js';
 import { buildFixRequestPrompt, type PromptLimits } from './prompts/fix-request.js';
 
@@ -18,7 +19,7 @@ export function createAnthropicAgent(
   auditLog: AuditLog,
 ): AgentDispatcher {
   return {
-    async dispatch(context: IssueContext): Promise<AgentResult> {
+    async dispatch(context: IssueContext, tools?: AgentTools): Promise<AgentResult> {
       const auditId = randomUUID();
       const issueId = context.triageResult.issueId;
       const userPrompt = buildFixRequestPrompt(context, config.limits);
@@ -35,9 +36,14 @@ export function createAnthropicAgent(
       });
 
       const messages: Anthropic.MessageParam[] = [{ role: 'user', content: userPrompt }];
+      const toolDefinitions: Anthropic.Tool[] | undefined = tools?.definitions.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        input_schema: tool.inputSchema,
+      }));
       let fullResponse = '';
       let turnCount = 0;
-      const maxTurns = 5;
+      const maxTurns = MAX_AGENT_TURNS;
 
       try {
         while (turnCount < maxTurns) {
@@ -48,6 +54,7 @@ export function createAnthropicAgent(
             max_tokens: config.maxTokensPerTurn,
             system: SYSTEM_PROMPT,
             messages,
+            ...(toolDefinitions && { tools: toolDefinitions }),
           });
 
           await auditLog.append({
@@ -69,8 +76,27 @@ export function createAnthropicAgent(
 
           if (response.stop_reason === 'end_turn') break;
 
-          // Continue if model wants more turns (e.g., needs to revise)
           messages.push({ role: 'assistant', content: response.content });
+
+          if (response.stop_reason === 'tool_use' && tools) {
+            // Every result goes back in one user message, in the order asked.
+            const results: Array<Anthropic.ToolResultBlockParam | Anthropic.TextBlockParam> = [];
+            for (const block of response.content) {
+              if (block.type !== 'tool_use') continue;
+              const { text, isError } = await tools.call(block.name, block.input);
+              results.push({
+                type: 'tool_result',
+                tool_use_id: block.id,
+                content: text,
+                is_error: isError,
+              });
+            }
+            if (turnCount === maxTurns - 1) results.push({ type: 'text', text: LAST_TURN_NOTICE });
+            messages.push({ role: 'user', content: results });
+            continue;
+          }
+
+          // Continue if model wants more turns (e.g., needs to revise)
           messages.push({
             role: 'user',
             content: 'Continue with your fix. If you are done, say so explicitly.',
